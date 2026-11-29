@@ -6,11 +6,13 @@
 --   garrotazo, recibir daño y caer muerto).
 -- Mueve las articulaciones (Motor6D) que crea el servidor en Monsters.luau.
 local Debris = game:GetService("Debris")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local AnimationData = require(script.Parent.AnimationData)
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 
 local MonsterAnimator = {}
 
@@ -28,6 +30,67 @@ local function rotation(pitch, yaw, roll)
 end
 
 local trackR15 -- (se define más abajo)
+
+-- Aviso del ataque fuerte (doble tajo del Goblin Guerrero): la espada brilla en rojo y sale
+-- un "!" encima de su cabeza durante el tiempo de aviso. Es la señal para apartarse.
+local function warnStrongAttack(model, duration)
+	local sword = model:FindFirstChild("Sword")
+	local glow = Instance.new("Highlight")
+	glow.Adornee = sword or model
+	glow.FillColor = Color3.fromRGB(255, 70, 50)
+	glow.OutlineColor = Color3.fromRGB(255, 220, 120)
+	glow.FillTransparency = 0.15
+	glow.OutlineTransparency = 0
+	glow.DepthMode = Enum.HighlightDepthMode.Occluded
+	glow.Parent = model
+	TweenService:Create(glow, TweenInfo.new(duration, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {
+		FillTransparency = 0.6,
+	}):Play()
+	Debris:AddItem(glow, duration + 0.35)
+
+	local head = model:FindFirstChild("Head")
+	if head then
+		local billboard = Instance.new("BillboardGui")
+		billboard.Size = UDim2.fromScale(1.4, 1.4)
+		billboard.StudsOffsetWorldSpace = Vector3.new(0, head.Size.Y * 0.5 + 1.6, 0)
+		billboard.AlwaysOnTop = true
+		billboard.LightInfluence = 0
+		billboard.Adornee = head
+		local label = Instance.new("TextLabel")
+		label.BackgroundTransparency = 1
+		label.Size = UDim2.fromScale(1, 1)
+		label.Text = "!"
+		label.Font = Enum.Font.GothamBlack
+		label.TextScaled = true
+		label.TextColor3 = Color3.fromRGB(255, 80, 60)
+		label.TextStrokeTransparency = 0
+		label.Parent = billboard
+		billboard.Parent = model
+		Debris:AddItem(billboard, duration + 0.35)
+	end
+end
+
+-- Golpe parado con el escudo: chispas metálicas en el escudo
+local function shieldSparks(model)
+	local shield = model:FindFirstChild("Shield") or model:FindFirstChild("LeftHand")
+	if not shield then
+		return
+	end
+	local attachment = Instance.new("Attachment")
+	attachment.Parent = shield
+	local sparks = Instance.new("ParticleEmitter")
+	sparks.Rate = 0
+	sparks.Lifetime = NumberRange.new(0.12, 0.28)
+	sparks.Speed = NumberRange.new(10, 18)
+	sparks.SpreadAngle = Vector2.new(70, 70)
+	sparks.Size = NumberSequence.new(0.3, 0)
+	sparks.Color = ColorSequence.new(Color3.fromRGB(200, 225, 255))
+	sparks.LightEmission = 1
+	sparks.Drag = 5
+	sparks.Parent = attachment
+	sparks:Emit(14)
+	Debris:AddItem(attachment, 0.5)
+end
 
 -- Golpe recibido: destello blanco muy breve y unas chispas (solo en pantalla, sin física)
 local function hitFlash(model, root)
@@ -249,7 +312,7 @@ function trackR15(model, root, humanoid)
 		local part = model:FindFirstChild(path[1])
 		local motor = part and part:FindFirstChild(path[2])
 		if not motor then
-			warn("[Slime Rebirth] Monstruo R15 sin la articulación", path[2], model.Name)
+			warn("[Slime Ascension] Monstruo R15 sin la articulación", path[2], model.Name)
 			return
 		end
 		joints[short] = motor
@@ -268,12 +331,23 @@ function trackR15(model, root, humanoid)
 		Move = 0,
 		Running = 0,
 		AttackTime = nil,
+		AttackName = "Attack",
+		Block = 0,
 		HurtTime = nil,
 		DeathTime = nil,
 		LastHealth = humanoid.Health,
 	}
+	local def = Config.Monsters[model:GetAttribute("MonsterId") or ""]
 	model:GetAttributeChangedSignal("AttackTick"):Connect(function()
 		state.AttackTime = 0
+		state.AttackName = model:GetAttribute("AttackMove") or "Attack"
+		local move = def and def.Attacks and def.Attacks[state.AttackName]
+		if move and move.Warning then
+			warnStrongAttack(model, move.Warning)
+		end
+	end)
+	model:GetAttributeChangedSignal("BlockTick"):Connect(function()
+		shieldSparks(model)
 	end)
 	humanoid.HealthChanged:Connect(function(health)
 		if health < state.LastHealth - 0.5 and health > 0 then
@@ -301,9 +375,17 @@ local function animateR15(state, dt, speed)
 	layer(pose, AnimationData.Sample(animSet.Walk, state.WalkTime), state.Move)
 	layer(pose, AnimationData.Sample(animSet.Run, state.RunTime), state.Move * state.Running)
 
+	-- Escudo en alto (se mezcla poco a poco al subir y bajar)
+	if animSet.Block then
+		local model = state.Root.Parent
+		local blocking = model and model:GetAttribute("Blocking") == true and not state.DeathTime
+		state.Block = approach(state.Block, if blocking then 1 else 0, 14, dt)
+		layer(pose, AnimationData.Sample(animSet.Block, 0), state.Block)
+	end
 	if state.AttackTime then
 		state.AttackTime += dt
-		if not oneShot(pose, animSet.Attack, state.AttackTime, 0.15) then
+		local attack = animSet[state.AttackName] or animSet.Attack
+		if not oneShot(pose, attack, state.AttackTime, 0.15) then
 			state.AttackTime = nil
 		end
 	end

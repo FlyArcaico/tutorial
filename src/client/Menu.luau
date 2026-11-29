@@ -1,32 +1,46 @@
--- Menú al entrar: elegir slot (3, dos bloqueados por nivel) y, dentro del slot,
--- ver tu personaje, hacer Spin para cambiar de raza y entrar a jugar.
+-- Menú al entrar: selección de personaje y creador de personajes de Slime Ascension.
+--   · Izquierda: 3 slots (el 2 y el 3 se desbloquean por nivel), crear personaje, consejo.
+--   · Centro: el personaje en 3D sobre una plataforma mágica (se gira y se acerca).
+--   · Derecha: datos del personaje (Entrar al mundo / Personalizar) o el creador con
+--     pestañas Pelo, Cara, Cuerpo, Ropa y Calzado.
+-- Las piezas están en client/CharacterCreator/. El servidor valida y guarda todo
+-- (server/PlayerData.luau: CreateCharacter, SaveAppearance, Play).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
-local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
-local RacePreview = require(script.Parent.RacePreview)
-local UI = require(script.Parent.UI)
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local CharacterCatalog = require(Shared:WaitForChild("CharacterCatalog"))
+local Config = require(Shared:WaitForChild("Config"))
+
+local Creator = script.Parent:WaitForChild("CharacterCreator")
+local Art = require(Creator:WaitForChild("Art"))
+local CustomizePanel = require(Creator:WaitForChild("CustomizePanel"))
+local Preview = require(Creator:WaitForChild("Preview"))
+local SlotPanel = require(Creator:WaitForChild("SlotPanel"))
+local Stage = require(Creator:WaitForChild("Stage"))
+local Widgets = require(Creator:WaitForChild("Widgets"))
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local getMenuRemote = remotes:WaitForChild("GetMenu")
 local selectSlotRemote = remotes:WaitForChild("SelectSlot")
-local spinRemote = remotes:WaitForChild("Spin")
+local createCharacterRemote = remotes:WaitForChild("CreateCharacter")
+local saveAppearanceRemote = remotes:WaitForChild("SaveAppearance")
 local playRemote = remotes:WaitForChild("Play")
-local setRaceRemote = remotes:WaitForChild("SetRace")
 
 local player = Players.LocalPlayer
-local Colors = UI.Colors
-local create = UI.create
+local Colors = Art.Colors
+local create = Widgets.create
 
 local Menu = {}
 
-local onPlay = nil -- función que se llama al entrar al juego
-local currentSlot = nil -- resumen del slot abierto (viene del servidor)
-local busy = false -- true mientras esperamos al servidor o gira el spin
-local confirmSpin = false -- pedir confirmación antes de perder una raza rara
+local onPlay = nil -- se llama al entrar al mundo
+local summaries = {} -- [index] = resumen del slot (viene del servidor)
+local selected = nil -- slot elegido
+local mode = "select" -- "select" | "create" | "edit"
+local draft = nil -- aspecto que se está editando
+local busy = false
 
 --------------------------------------------------------------------------------
 -- Base
@@ -37,750 +51,575 @@ local gui = create("ScreenGui", {
 	ResetOnSpawn = false,
 	IgnoreGuiInset = true,
 	DisplayOrder = 10,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	Enabled = false,
 }, player:WaitForChild("PlayerGui"))
 
--- Fondo: se ve el pueblo detrás (la cámara gira), con una viñeta azul oscura arriba y abajo
-local background = create("Frame", {
+-- Viñeta suave para dar profundidad y que los paneles se lean bien
+create("ImageLabel", {
 	Size = UDim2.fromScale(1, 1),
-	BackgroundColor3 = Colors.White,
-	BackgroundTransparency = 0,
+	BackgroundTransparency = 1,
+	Image = Art.Images.Vignette,
+	ImageColor3 = Color3.fromRGB(4, 10, 30),
+	ImageTransparency = 0.25,
+	ScaleType = Enum.ScaleType.Stretch,
+}, gui)
+-- degradado oscuro abajo (barra inferior)
+local shade = create("Frame", {
+	AnchorPoint = Vector2.new(0, 1),
+	Position = UDim2.fromScale(0, 1),
+	Size = UDim2.fromScale(1, 0.32),
+	BackgroundColor3 = Color3.fromRGB(4, 8, 24),
+	BorderSizePixel = 0,
 }, gui)
 create("UIGradient", {
-	Color = ColorSequence.new(Color3.fromRGB(10, 30, 70), Color3.fromRGB(2, 6, 18)),
-	Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.15),
-		NumberSequenceKeypoint.new(0.45, 0.65),
-		NumberSequenceKeypoint.new(1, 0.1),
-	}),
+	Transparency = NumberSequence.new(1, 0.35),
 	Rotation = 90,
-}, background)
+}, shade)
 
--- Partículas mágicas que suben despacio por la pantalla
-local particles = {}
-for index = 1, 34 do
-	local size = math.random(3, 8)
-	local dot = create("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(math.random(), math.random()),
-		Size = UDim2.fromOffset(size, size),
-		BackgroundColor3 = if index % 5 == 0 then Colors.Gold else Colors.Accent,
-		BackgroundTransparency = 0.35,
-		BorderSizePixel = 0,
-	}, background)
-	UI.round(dot, size)
-	table.insert(particles, {
-		Frame = dot,
-		X = math.random(),
-		Y = math.random(),
-		Speed = 0.015 + math.random() * 0.03,
-		Sway = math.random() * 6,
-	})
-end
+local slotPanel -- se crean más abajo (necesitan las funciones de acción)
+local customizePanel
+local scales = {}
 
--- Versión, abajo a la izquierda
-UI.label(gui, {
-	AnchorPoint = Vector2.new(0, 1),
-	Position = UDim2.new(0, 16, 1, -10),
-	Size = UDim2.fromOffset(300, 18),
-	TextSize = 13,
-	TextColor3 = Colors.Muted,
-	TextXAlignment = Enum.TextXAlignment.Left,
-	Text = "Slime Rebirth · Alpha 0.9",
-})
+--------------------------------------------------------------------------------
+-- Mensajes
+--------------------------------------------------------------------------------
 
-local toastLabel = UI.label(gui, {
-	AnchorPoint = Vector2.new(0.5, 1),
-	Position = UDim2.new(0.5, 0, 1, -96),
-	Size = UDim2.new(0.8, 0, 0, 28),
-	Font = Enum.Font.GothamBold,
-	TextSize = 18,
-	TextColor3 = Color3.fromRGB(255, 120, 120),
-	TextStrokeTransparency = 0.4,
+local toastLabel = Widgets.text(gui, {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, 34),
+	Size = UDim2.fromOffset(760, 44),
+	FontFace = Art.Fonts.Bold,
+	TextSize = 22,
+	TextColor3 = Colors.Red,
 	TextTransparency = 1,
-	ZIndex = 10,
+	TextStrokeTransparency = 1,
+	ZIndex = 20,
 	Text = "",
 })
-
+local toastStroke =
+	create("UIStroke", { Color = Color3.fromRGB(10, 4, 10), Thickness = 2, Transparency = 1 }, toastLabel)
 local toastToken = 0
 local function toast(text, color)
 	toastToken += 1
 	local token = toastToken
 	toastLabel.Text = text
-	toastLabel.TextColor3 = color or Color3.fromRGB(255, 120, 120)
+	toastLabel.TextColor3 = color or Colors.Red
 	toastLabel.TextTransparency = 0
-	task.delay(2.5, function()
+	toastStroke.Transparency = 0.2
+	task.delay(2.8, function()
 		if token == toastToken then
-			TweenService:Create(toastLabel, TweenInfo.new(0.4), { TextTransparency = 1 }):Play()
+			Widgets.tween(toastLabel, { TextTransparency = 1 }, TweenInfo.new(0.5))
+			Widgets.tween(toastStroke, { Transparency = 1 }, TweenInfo.new(0.5))
 		end
 	end)
 end
 
+local banner = Widgets.text(gui, {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.2),
+	Size = UDim2.fromOffset(900, 70),
+	FontFace = Art.Fonts.Title,
+	TextSize = 52,
+	TextTransparency = 1,
+	ZIndex = 20,
+	Text = "",
+})
+Widgets.goldText(banner)
+local bannerStroke = banner:FindFirstChildOfClass("UIStroke")
+local function showBanner(text)
+	banner.Text = text
+	banner.TextTransparency = 0
+	bannerStroke.Transparency = 0.25
+	banner.Size = UDim2.fromOffset(900, 40)
+	Widgets.tween(banner, { Size = UDim2.fromOffset(900, 70) }, TweenInfo.new(0.4, Enum.EasingStyle.Back))
+	task.delay(2.2, function()
+		Widgets.tween(banner, { TextTransparency = 1 }, TweenInfo.new(0.6))
+		Widgets.tween(bannerStroke, { Transparency = 1 }, TweenInfo.new(0.6))
+	end)
+end
+
+local loadingLabel = Widgets.text(gui, {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.45),
+	Size = UDim2.fromOffset(600, 40),
+	FontFace = Art.Fonts.Fantasy,
+	TextSize = 26,
+	TextColor3 = Colors.Muted,
+	Text = "Preparando tu aventura...",
+	Visible = false,
+})
+
 --------------------------------------------------------------------------------
--- Pantalla 1: elegir slot
+-- Centro abajo: nombre, raza/nivel, resumen de lo elegido y controles de giro
 --------------------------------------------------------------------------------
 
-local mainScreen = create("Frame", {
-	Size = UDim2.fromScale(1, 1),
+local center = create("Frame", {
+	Name = "Center",
+	AnchorPoint = Vector2.new(0.5, 1),
+	Position = UDim2.new(0.5, 0, 1, -12),
+	Size = UDim2.fromOffset(720, 250),
 	BackgroundTransparency = 1,
 }, gui)
+table.insert(scales, create("UIScale", {}, center))
 
--- Título con degradado cian -> blanco -> dorado y brillo
-local title = UI.label(mainScreen, {
+local namePlate = create("ImageLabel", {
 	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.fromScale(0.5, 0.05),
-	Size = UDim2.new(0.9, 0, 0, 70),
-	Font = UI.Fonts.Title,
-	TextSize = 68,
-	TextColor3 = Colors.White,
-	Text = Config.GameName,
-})
-create("UIGradient", {
-	Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Colors.Accent),
-		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(235, 250, 255)),
-		ColorSequenceKeypoint.new(1, Colors.Gold),
-	}),
-	Rotation = 0,
-}, title)
-create("UIStroke", { Color = Color3.fromRGB(10, 50, 110), Thickness = 3, Transparency = 0.1 }, title)
-
-UI.label(mainScreen, {
-	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.new(0.5, 0, 0.05, 72),
-	Size = UDim2.new(0.9, 0, 0, 22),
-	TextSize = 18,
-	Font = UI.Fonts.Title,
-	TextColor3 = Color3.fromRGB(200, 225, 255),
-	TextStrokeTransparency = 0.5,
-	Text = "~ Una nueva vida en otro mundo ~",
-})
-
-UI.label(mainScreen, {
-	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.new(0.5, 0, 0.05, 104),
-	Size = UDim2.new(0.9, 0, 0, 24),
-	TextSize = 20,
-	Font = UI.Fonts.Title,
-	TextColor3 = Colors.Gold,
-	TextStrokeTransparency = 0.5,
-	Text = "◆ Elige tu destino ◆",
-})
-
-local slotsRow = create("Frame", {
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.62),
-	Size = UDim2.fromScale(0.95, 0.6),
+	Position = UDim2.fromOffset(360, 0),
+	Size = UDim2.fromOffset(560, 82),
 	BackgroundTransparency = 1,
-}, mainScreen)
+	Image = Art.Images.HeaderPlate,
+	ScaleType = Enum.ScaleType.Fit,
+}, center)
+local nameLabel = Widgets.text(namePlate, {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.52),
+	Size = UDim2.fromScale(0.58, 0.56),
+	FontFace = Art.Fonts.Title,
+	TextScaled = true,
+	Text = "",
+})
+create("UITextSizeConstraint", { MaxTextSize = 30 }, nameLabel)
+Widgets.goldText(nameLabel)
+local nameBox = create("TextBox", {
+	Name = "NameBox",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.52),
+	Size = UDim2.fromScale(0.58, 0.5),
+	BackgroundTransparency = 1,
+	FontFace = Art.Fonts.Title,
+	TextSize = 26,
+	TextColor3 = Colors.Gold,
+	PlaceholderText = "Escribe el nombre...",
+	PlaceholderColor3 = Color3.fromRGB(150, 160, 190),
+	ClearTextOnFocus = false,
+	Text = "",
+	Visible = false,
+}, namePlate)
+local nameHint = Widgets.icon(namePlate, Art.Images.IconCheck, {
+	AnchorPoint = Vector2.new(0, 0.5),
+	Position = UDim2.new(0.8, 0, 0.52, 0),
+	Size = UDim2.fromOffset(20, 20),
+	ImageColor3 = Colors.Green,
+	ImageTransparency = 1,
+})
+nameBox:GetPropertyChangedSignal("Text"):Connect(function()
+	local text = nameBox.Text
+	if utf8.len(text) and utf8.len(text) > CharacterCatalog.Name.Max then
+		local cut = utf8.offset(text, CharacterCatalog.Name.Max + 1)
+		nameBox.Text = string.sub(text, 1, cut - 1)
+		return
+	end
+	nameHint.ImageTransparency = if CharacterCatalog.CheckName(text) then 0 else 1
+end)
+
+local subLabel = Widgets.text(center, {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.fromOffset(360, 80),
+	Size = UDim2.fromOffset(600, 26),
+	TextSize = 21,
+	TextColor3 = Colors.Muted,
+	RichText = true,
+	Text = "",
+})
+
+-- Resumen de lo elegido (iconos + nombre de cada opción)
+local summaryRow = create("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.fromOffset(360, 112),
+	Size = UDim2.fromOffset(720, 30),
+	BackgroundTransparency = 1,
+	Visible = false,
+}, center)
 create("UIListLayout", {
 	FillDirection = Enum.FillDirection.Horizontal,
 	HorizontalAlignment = Enum.HorizontalAlignment.Center,
 	VerticalAlignment = Enum.VerticalAlignment.Center,
-	Padding = UDim.new(0, 16),
+	Padding = UDim.new(0, 14),
 	SortOrder = Enum.SortOrder.LayoutOrder,
-}, slotsRow)
+}, summaryRow)
+local summaryItems = {}
+for index = 1, 5 do
+	local item = create("Frame", {
+		Size = UDim2.fromOffset(0, 26),
+		AutomaticSize = Enum.AutomaticSize.X,
+		BackgroundTransparency = 1,
+		LayoutOrder = index,
+	}, summaryRow)
+	create("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		Padding = UDim.new(0, 5),
+	}, item)
+	local icon = Widgets.icon(item, "", { Size = UDim2.fromOffset(18, 18), LayoutOrder = 1 })
+	local text = Widgets.text(item, {
+		Size = UDim2.fromOffset(0, 24),
+		AutomaticSize = Enum.AutomaticSize.X,
+		TextSize = 18,
+		TextColor3 = Colors.Text,
+		TextWrapped = false,
+		LayoutOrder = 2,
+	})
+	summaryItems[index] = { Icon = icon, Text = text }
+end
 
-local loadingLabel = UI.label(mainScreen, {
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.58),
-	Size = UDim2.fromOffset(300, 40),
-	TextSize = 20,
-	TextColor3 = Colors.Muted,
-	Text = "Cargando...",
-})
+local function updateSummary()
+	if not draft then
+		return
+	end
+	for index, entry in CustomizePanel.Summary(draft) do
+		summaryItems[index].Icon.Image = entry.Icon
+		summaryItems[index].Text.Text = entry.Text
+	end
+end
 
---------------------------------------------------------------------------------
--- Pantalla 2: dentro del slot
---------------------------------------------------------------------------------
-
-local slotScreen = create("Frame", {
-	Size = UDim2.fromScale(1, 1),
-	BackgroundTransparency = 1,
-	Visible = false,
-}, gui)
-
-local backButton = UI.button(slotScreen, "← Atrás", Colors.PanelLight, {
-	Position = UDim2.fromOffset(16, 16),
-	Size = UDim2.fromOffset(120, 40),
-	TextSize = 16,
-})
-
-local slotTitle = UI.label(slotScreen, {
+-- Barra de giro: ◄  [ratón] Arrastra para girar · Rueda para acercar  ►   (+) (−)
+local rotateBar = Widgets.panel(center, {
 	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.new(0.5, 0, 0, 18),
-	Size = UDim2.new(0.5, 0, 0, 36),
-	Font = Enum.Font.GothamBlack,
-	TextSize = 28,
-	Text = "Slot 1",
+	Position = UDim2.fromOffset(330, 160),
+	Size = UDim2.fromOffset(520, 78),
+	SliceScale = 0.42,
 })
+local function arrowButton(x, flip)
+	local button = create("ImageButton", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(x, 0, 0.5, 0),
+		Size = UDim2.fromOffset(34, 34),
+		BackgroundTransparency = 1,
+		Image = Art.Images.IconArrow,
+		ImageColor3 = Colors.Gold,
+		Rotation = if flip then 180 else 0,
+	}, rotateBar)
+	Widgets.hover(button, 1.15)
+	return button
+end
+local leftArrow = arrowButton(0.09, true)
+local rightArrow = arrowButton(0.91, false)
+Widgets.icon(rotateBar, Art.Images.IconMouse, {
+	AnchorPoint = Vector2.new(0, 0.5),
+	Position = UDim2.new(0.18, 0, 0.5, 0),
+	Size = UDim2.fromOffset(26, 26),
+	ImageColor3 = Colors.Text,
+})
+Widgets.text(rotateBar, {
+	AnchorPoint = Vector2.new(0, 0.5),
+	Position = UDim2.new(0.25, 0, 0.5, 0),
+	Size = UDim2.new(0.58, 0, 0, 40),
+	TextSize = 20,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	RichText = true,
+	Text = string.format(
+		'<b>Girar personaje</b>\n<font color="#%s" size="16">Arrastra · Rueda del ratón para acercar</font>',
+		Colors.Muted:ToHex()
+	),
+})
+leftArrow.Activated:Connect(function()
+	Preview.Rotate(-math.pi / 4)
+end)
+rightArrow.Activated:Connect(function()
+	Preview.Rotate(math.pi / 4)
+end)
+local function zoomButton(y, text, delta)
+	local button = create("TextButton", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 610, 0, y),
+		Size = UDim2.fromOffset(38, 38),
+		BackgroundColor3 = Color3.fromRGB(16, 28, 62),
+		FontFace = Art.Fonts.Bold,
+		TextSize = 22,
+		TextColor3 = Colors.Gold,
+		Text = text,
+		AutoButtonColor = false,
+	}, center)
+	Widgets.corner(button, UDim.new(1, 0))
+	create("UIStroke", {
+		Color = Colors.GoldDeep,
+		Thickness = 1.2,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}, button)
+	Widgets.hover(button, 1.12)
+	button.Activated:Connect(function()
+		Preview.SetZoom(Preview.GetZoom() + delta)
+	end)
+end
+zoomButton(178, "+", 0.34)
+zoomButton(222, "−", -0.34)
 
--- Panel izquierdo: personaje
-local leftPanel = create("Frame", {
-	Position = UDim2.new(0.03, 0, 0, 70),
-	Size = UDim2.new(0.34, 0, 1, -160),
-	BackgroundColor3 = Colors.Panel,
-	BackgroundTransparency = 0.1,
-}, slotScreen)
-local leftStroke = UI.theme(leftPanel, 14)
+--------------------------------------------------------------------------------
+-- Derecha (modo "select"): datos del personaje del slot elegido
+--------------------------------------------------------------------------------
 
-local viewport = create("ViewportFrame", {
-	Size = UDim2.new(1, 0, 1, -70),
+local info = create("Frame", {
+	Name = "CharacterInfo",
+	AnchorPoint = Vector2.new(1, 0.5),
+	Position = UDim2.new(1, -28, 0.5, 0),
+	Size = UDim2.fromOffset(600, 1040),
 	BackgroundTransparency = 1,
-}, leftPanel)
-local viewportCamera = Instance.new("Camera")
-viewportCamera.FieldOfView = 35
-viewportCamera.CFrame = RacePreview.CameraCFrame
-viewportCamera.Parent = viewport
-viewport.CurrentCamera = viewportCamera
+}, gui)
+table.insert(scales, create("UIScale", {}, info))
 
-local raceNameLabel = UI.label(leftPanel, {
-	Position = UDim2.new(0, 0, 1, -68),
-	Size = UDim2.new(1, 0, 0, 36),
-	Font = Enum.Font.GothamBlack,
-	TextSize = 30,
-	Text = "",
+local infoPanel = Widgets.panel(info, {
+	Position = UDim2.fromOffset(0, 226),
+	Size = UDim2.fromOffset(600, 560),
 })
-
-local rarityLabel = UI.label(leftPanel, {
-	Position = UDim2.new(0, 0, 1, -32),
-	Size = UDim2.new(1, 0, 0, 22),
-	Font = Enum.Font.GothamBold,
-	TextSize = 16,
-	Text = "",
+local _, infoHeader = Widgets.header(infoPanel, "Tu personaje", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0.5, 0, 0, 12),
+	Size = UDim2.fromOffset(520, 72),
 })
-
--- Panel derecho: información de la raza y tabla de probabilidades
-local rightPanel = create("Frame", {
-	Position = UDim2.new(0.39, 0, 0, 70),
-	Size = UDim2.new(0.58, 0, 1, -160),
-	BackgroundColor3 = Colors.Panel,
-	BackgroundTransparency = 0.1,
-}, slotScreen)
-UI.theme(rightPanel, 14)
-UI.padding(rightPanel, 14)
-
-local infoScroll = create("ScrollingFrame", {
-	Size = UDim2.fromScale(1, 1),
+local infoBody = create("Frame", {
+	Position = UDim2.fromOffset(40, 70),
+	Size = UDim2.new(1, -80, 1, -100),
 	BackgroundTransparency = 1,
-	BorderSizePixel = 0,
-	CanvasSize = UDim2.new(),
-	AutomaticCanvasSize = Enum.AutomaticSize.Y,
-	ScrollBarThickness = 6,
-}, rightPanel)
-create("UIListLayout", {
-	Padding = UDim.new(0, 8),
-	SortOrder = Enum.SortOrder.LayoutOrder,
-}, infoScroll)
-
+}, infoPanel)
+create("UIListLayout", { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }, infoBody)
 local function infoText(order, props)
 	local settings = {
-		Size = UDim2.new(1, -10, 0, 0),
+		Size = UDim2.new(1, 0, 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Top,
 		RichText = true,
 		LayoutOrder = order,
+		Text = "",
 	}
 	for key, value in props do
 		settings[key] = value
 	end
-	return UI.label(infoScroll, settings)
+	return Widgets.text(infoBody, settings)
+end
+local infoName = infoText(1, { FontFace = Art.Fonts.Title, TextSize = 34 })
+Widgets.goldText(infoName)
+local infoRace = infoText(2, { TextSize = 22 })
+Widgets.divider(infoBody, { LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 14) })
+local infoStats = infoText(4, { TextSize = 22 })
+local infoDescription = infoText(5, { TextSize = 20, TextColor3 = Colors.Muted })
+
+local playButton = Widgets.primaryButton(info, "Entrar al mundo", {
+	Name = "PlayButton",
+	Position = UDim2.fromOffset(212, 900),
+	Size = UDim2.fromOffset(392, 128),
+})
+local customizeButton = Widgets.secondaryButton(info, "Personalizar", {
+	Name = "CustomizeButton",
+	Position = UDim2.fromOffset(0, 922),
+	Size = UDim2.fromOffset(212, 84),
+})
+
+--------------------------------------------------------------------------------
+-- Cambiar de modo
+--------------------------------------------------------------------------------
+
+local function slideIn(frame)
+	frame.Visible = true
+	frame.Position = UDim2.new(1, 40, 0.5, 0)
+	Widgets.tween(frame, { Position = UDim2.new(1, -28, 0.5, 0) }, TweenInfo.new(0.35, Enum.EasingStyle.Quint))
 end
 
-infoText(1, { Text = "TU RAZA", Font = Enum.Font.GothamBold, TextSize = 13, TextColor3 = Colors.Muted })
-local descriptionLabel = infoText(2, { Text = "", TextSize = 16 })
-local traitsLabel = infoText(3, { Text = "", TextSize = 15, TextColor3 = Color3.fromRGB(200, 230, 255) })
-infoText(4, {
-	Text = "RAZAS POSIBLES (Spin)",
-	Font = Enum.Font.GothamBold,
-	TextSize = 13,
-	TextColor3 = Colors.Muted,
-})
-local testerHint = infoText(5, {
-	Text = "<b>MODO PRUEBA (solo tú):</b> toca una raza para elegirla sin gastar spins",
-	TextSize = 13,
-	TextColor3 = Color3.fromRGB(255, 210, 90),
-	Visible = false,
-})
-
-local chooseRace -- se define más abajo (modo prueba)
-local raceRows = {} -- [raceId] = { Frame, Stroke, Button }
-for index, raceId in Config.DisplayOrder do
-	local race = Config.Races[raceId]
+local function showInfo(summary)
+	local race = Config.Races[summary.Race] or Config.Races.Human
 	local rarity = Config.Rarities[race.Rarity]
-	local isSubtype = Config.ParentRace(raceId) ~= nil
-
-	-- Los subtipos y tipos van metidos hacia la derecha, debajo de su raza
-	local row = create("Frame", {
-		Size = UDim2.new(1, -10, 0, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundColor3 = if isSubtype then rarity.Color:Lerp(Colors.Panel, 0.82) else Colors.PanelLight,
-		LayoutOrder = 10 + index,
-	}, infoScroll)
-	UI.round(row, 8)
-	local rowPadding = UI.padding(row, 8)
-	if isSubtype then
-		rowPadding.PaddingLeft = UDim.new(0, 28)
-	end
-	local stroke = create("UIStroke", { Thickness = 2, Color = rarity.Color, Enabled = false }, row)
-
-	local header
-	if race.VariantOf then
-		header = string.format(
-			'<font color="#%s"><b>↳ TIPO de %s</b></font>   <b>%s</b>  <font color="#%s">(%s total)</font>',
+	if summary.Created then
+		infoHeader.Text = "Tu personaje"
+		infoName.Text = summary.Name or ("Personaje " .. summary.Index)
+		infoRace.Text = string.format(
+			'%s  <font color="#%s">◆ %s</font>',
+			CharacterCatalog.RaceName(summary.Race, race.Name),
 			rarity.Color:ToHex(),
-			Config.Races[race.VariantOf].Name,
-			race.Name,
-			Colors.Muted:ToHex(),
-			Config.ChanceText(raceId)
+			rarity.Name
 		)
-	elseif isSubtype then
-		header = string.format(
-			'<font color="#%s"><b>↳ SUBTIPO de %s · %s de los %s</b></font>   <b>%s</b>  <font color="#%s">(%s total)</font>',
-			rarity.Color:ToHex(),
-			Config.Races[race.SubtypeOf].Name,
-			Config.SubtypeChanceText(raceId),
-			Config.Races[race.SubtypeOf].Name,
-			race.Name,
-			Colors.Muted:ToHex(),
-			Config.ChanceText(raceId)
-		)
-	else
-		header = string.format(
-			'<font color="#%s"><b>%s · %s</b></font>   <b>%s</b>',
-			rarity.Color:ToHex(),
-			rarity.Name,
-			Config.ChanceText(raceId),
-			race.Name
-		)
-	end
-
-	UI.label(row, {
-		Size = UDim2.fromScale(1, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		RichText = true,
-		TextSize = 14,
-		Text = header .. string.format('\n<font color="#%s">%s</font>', Colors.Muted:ToHex(), race.Description),
-	})
-
-	-- Botón invisible encima de la fila (solo en modo prueba)
-	local rowButton = create("TextButton", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		Text = "",
-		ZIndex = 3,
-		Visible = false,
-	}, row)
-	rowButton.Activated:Connect(function()
-		chooseRace(raceId)
-	end)
-
-	raceRows[raceId] = { Frame = row, Stroke = stroke, Button = rowButton }
-end
-
-local function updateTesterMode()
-	local isTester = player:GetAttribute("IsTester") == true
-	testerHint.Visible = isTester
-	for _, row in raceRows do
-		row.Button.Visible = isTester
-	end
-end
-player:GetAttributeChangedSignal("IsTester"):Connect(updateTesterMode)
-updateTesterMode()
-
--- Barra inferior: Spin y Jugar
-local bottomBar = create("Frame", {
-	AnchorPoint = Vector2.new(0.5, 1),
-	Position = UDim2.new(0.5, 0, 1, -16),
-	Size = UDim2.new(0.94, 0, 0, 64),
-	BackgroundTransparency = 1,
-}, slotScreen)
-create("UIListLayout", {
-	FillDirection = Enum.FillDirection.Horizontal,
-	HorizontalAlignment = Enum.HorizontalAlignment.Center,
-	VerticalAlignment = Enum.VerticalAlignment.Center,
-	Padding = UDim.new(0, 16),
-	SortOrder = Enum.SortOrder.LayoutOrder,
-}, bottomBar)
-
-local SPIN_COLOR = Color3.fromRGB(150, 80, 230)
-local spinButton = UI.button(bottomBar, "Spin", SPIN_COLOR, {
-	Size = UDim2.fromOffset(280, 56),
-	TextSize = 20,
-	LayoutOrder = 1,
-})
-local playButton = UI.button(bottomBar, "Jugar", Colors.Green, {
-	Size = UDim2.fromOffset(200, 56),
-	TextSize = 22,
-	LayoutOrder = 2,
-})
-
--- Cartel grande al terminar el spin
-local banner = UI.label(gui, {
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.45),
-	Size = UDim2.new(0.9, 0, 0, 80),
-	Font = Enum.Font.GothamBlack,
-	TextSize = 56,
-	TextStrokeTransparency = 1,
-	TextTransparency = 1,
-	ZIndex = 10,
-	Text = "",
-})
-
---------------------------------------------------------------------------------
--- Mostrar una raza (modelo, nombre, rareza, descripción)
---------------------------------------------------------------------------------
-
-local previewModel = nil
-
-local function showRace(raceId)
-	local race = Config.Races[raceId]
-	local rarity = Config.Rarities[race.Rarity]
-
-	if previewModel then
-		previewModel:Destroy()
-	end
-	previewModel = RacePreview.Build(raceId)
-	previewModel.Parent = viewport
-
-	raceNameLabel.Text = race.Name
-	raceNameLabel.TextColor3 = rarity.Color
-	if race.SubtypeOf then
-		rarityLabel.Text = rarity.Name .. "  ·  Subtipo de " .. Config.Races[race.SubtypeOf].Name
-	elseif race.VariantOf then
-		rarityLabel.Text = rarity.Name .. "  ·  Tipo de " .. Config.Races[race.VariantOf].Name
-	else
-		rarityLabel.Text = rarity.Name .. "  ·  " .. Config.ChanceText(raceId)
-	end
-	rarityLabel.TextColor3 = rarity.Color
-	leftStroke.Color = rarity.Color
-
-	descriptionLabel.Text = race.Description
-	local traits = {}
-	for _, trait in race.Traits do
-		table.insert(traits, "• " .. trait)
-	end
-	traitsLabel.Text = table.concat(traits, "\n")
-
-	for id, row in raceRows do
-		row.Stroke.Enabled = id == raceId
-	end
-end
-
--- Balanceo suave del personaje
-RunService.RenderStepped:Connect(function()
-	if previewModel and gui.Enabled and slotScreen.Visible then
-		previewModel:PivotTo(CFrame.Angles(0, math.sin(os.clock() * 1.2) * 0.5, 0))
-	end
-end)
-
-local function updateSpinButton()
-	confirmSpin = false
-	if currentSlot.Spins > 0 then
-		spinButton.Text = "Spin (" .. currentSlot.Spins .. " restantes)"
-		UI.setButtonColor(spinButton, SPIN_COLOR)
-	else
-		spinButton.Text = "Sin spins"
-		UI.setButtonColor(spinButton, Colors.PanelLight)
-	end
-end
-
---------------------------------------------------------------------------------
--- Pantalla 1: tarjetas de slot
---------------------------------------------------------------------------------
-
-local openSlot -- se define más abajo
-
-local ROMAN = { "I", "II", "III" }
-local cardPreviews = {} -- modelos 3D de las tarjetas (giran despacio)
-
--- Personaje 3D dentro de una tarjeta
-local function cardViewport(card, raceId, silhouette)
-	local cardView = create("ViewportFrame", {
-		Position = UDim2.fromOffset(0, 30),
-		Size = UDim2.new(1, 0, 0, 150),
-		BackgroundColor3 = Color3.fromRGB(4, 10, 26),
-		BackgroundTransparency = 0.3,
-		Ambient = if silhouette then Color3.new() else Color3.fromRGB(170, 180, 200),
-		LightColor = if silhouette then Color3.new() else Color3.new(1, 1, 1),
-	}, card)
-	UI.round(cardView, 10)
-	local camera = Instance.new("Camera")
-	camera.FieldOfView = 35
-	camera.CFrame = RacePreview.CameraCFrame
-	camera.Parent = cardView
-	cardView.CurrentCamera = camera
-	local model = RacePreview.Build(raceId)
-	model.Parent = cardView
-	table.insert(cardPreviews, model)
-	return cardView
-end
-
-local function buildSlotCard(summary)
-	local card = create("Frame", {
-		Size = UDim2.fromScale(0.3, 1),
-		LayoutOrder = summary.Index,
-	}, slotsRow)
-	create("UISizeConstraint", { MaxSize = Vector2.new(250, 370) }, card)
-	local stroke = UI.theme(card, 14, Colors.PanelLight)
-	if summary.Locked then
-		card.BackgroundTransparency = 0.35
-	end
-	UI.padding(card, 12)
-
-	UI.label(card, {
-		Size = UDim2.new(1, 0, 0, 24),
-		Font = UI.Fonts.Title,
-		TextSize = 20,
-		TextColor3 = Colors.Gold,
-		Text = "◆ Slot " .. (ROMAN[summary.Index] or summary.Index) .. " ◆",
-	})
-
-	if summary.Locked then
-		-- Silueta oscura de un personaje con un candado delante
-		cardViewport(card, Config.DefaultRace, true)
-		UI.label(card, {
-			Position = UDim2.fromOffset(0, 80),
-			Size = UDim2.new(1, 0, 0, 50),
-			TextSize = 40,
-			Text = "🔒",
-		})
-		UI.label(card, {
-			Position = UDim2.fromOffset(0, 190),
-			Size = UDim2.new(1, 0, 0, 24),
-			Font = Enum.Font.GothamBold,
-			TextSize = 18,
-			TextColor3 = Colors.Muted,
-			Text = "Bloqueado",
-		})
-		UI.label(card, {
-			Position = UDim2.fromOffset(0, 216),
-			Size = UDim2.new(1, 0, 0, 40),
-			TextSize = 15,
-			TextColor3 = Colors.Muted,
-			Text = "Requiere nivel " .. summary.RequiredLevel,
-		})
-		return
-	end
-
-	local race = Config.Races[summary.Race]
-	local rarity = Config.Rarities[race.Rarity]
-	stroke.Color = rarity.Color
-	cardViewport(card, summary.Race, false)
-
-	UI.label(card, {
-		Position = UDim2.fromOffset(0, 184),
-		Size = UDim2.new(1, 0, 0, 28),
-		Font = Enum.Font.GothamBlack,
-		TextSize = 24,
-		TextColor3 = rarity.Color,
-		TextStrokeTransparency = 0.6,
-		Text = race.Name,
-	})
-	UI.label(card, {
-		Position = UDim2.fromOffset(0, 212),
-		Size = UDim2.new(1, 0, 0, 18),
-		Font = Enum.Font.GothamBold,
-		TextSize = 13,
-		TextColor3 = rarity.Color,
-		Text = if race.SubtypeOf
-			then rarity.Name .. " · Subtipo de " .. Config.Races[race.SubtypeOf].Name
-			elseif race.VariantOf then rarity.Name .. " · Tipo de " .. Config.Races[race.VariantOf].Name
-			else rarity.Name,
-	})
-	UI.label(card, {
-		Position = UDim2.fromOffset(0, 234),
-		Size = UDim2.new(1, 0, 0, 20),
-		TextSize = 15,
-		RichText = true,
-		Text = string.format(
-			'Nivel <b>%d</b>   <font color="#%s">💰 %d</font>',
+		infoStats.Text = string.format(
+			'Nivel <b>%d</b>     <font color="#%s">Oro <b>%d</b></font>',
 			summary.Level,
 			Colors.Gold:ToHex(),
 			summary.Gold or 0
-		),
-	})
-	UI.label(card, {
-		Position = UDim2.fromOffset(0, 256),
-		Size = UDim2.new(1, 0, 0, 18),
-		TextSize = 13,
-		TextColor3 = Colors.Muted,
-		Text = "Spins: " .. summary.Spins,
-	})
-
-	local enterButton = UI.button(card, "Entrar", Colors.Green, {
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.new(1, 0, 0, 42),
-	})
-	enterButton.Activated:Connect(function()
-		openSlot(summary.Index)
-	end)
+		)
+		infoDescription.Text = race.Description
+		playButton.Visible = true
+		customizeButton.Visible = true
+		Widgets.setEnabled(customizeButton, not race.CanAbsorb) -- el Slime no usa el aspecto humano
+	else
+		infoHeader.Text = "Slot vacío"
+		infoName.Text = "Slot " .. summary.Index
+		infoRace.Text =
+			string.format('<font color="#%s">Aún no hay ningún personaje aquí</font>', Colors.Aqua:ToHex())
+		infoStats.Text = ""
+		infoDescription.Text =
+			"Crea tu personaje: elige su peinado, su cara, su cuerpo, su ropa y su calzado. Por ahora todas las aventuras empiezan como Humano."
+		playButton.Visible = true
+		customizeButton.Visible = false
+	end
 end
 
--- Cámara girando sobre el pueblo, partículas y personajes de las tarjetas
-RunService.RenderStepped:Connect(function(dt)
-	if not gui.Enabled then
+local function setPlayButtonText(text)
+	local label = playButton:FindFirstChildOfClass("TextLabel")
+	if label then
+		label.Text = text
+	end
+end
+
+local function setMode(newMode)
+	mode = newMode
+	local creating = newMode ~= "select"
+	slotPanel:SetMode(newMode)
+	customizePanel:SetMode(newMode)
+	if creating then
+		info.Visible = false
+		slideIn(customizePanel.Root)
+	else
+		customizePanel.Root.Visible = false
+		slideIn(info)
+	end
+	summaryRow.Visible = creating
+	nameBox.Visible = newMode == "create"
+	nameLabel.Visible = newMode ~= "create"
+	nameHint.Visible = newMode == "create"
+end
+
+local function showSelected()
+	local summary = selected and summaries[selected]
+	if not summary then
 		return
 	end
-	local now = os.clock()
-	local center = Config.SafeZone.Center
-	local angle = now * 0.06
-	Workspace.CurrentCamera.CFrame = CFrame.lookAt(
-		center + Vector3.new(math.cos(angle) * 78, 34, math.sin(angle) * 78),
-		center + Vector3.new(0, 6, 0)
-	)
-
-	for _, particle in particles do
-		particle.Y -= particle.Speed * dt
-		if particle.Y < -0.05 then
-			particle.Y = 1.05
-			particle.X = math.random()
-		end
-		particle.Frame.Position = UDim2.fromScale(particle.X + math.sin(now + particle.Sway) * 0.01, particle.Y)
+	local race = Config.Races[summary.Race] or Config.Races.Human
+	if summary.Created then
+		nameLabel.Text = summary.Name or ("Slot " .. summary.Index)
+		subLabel.Text =
+			string.format("%s · Nivel %d", CharacterCatalog.RaceName(summary.Race, race.Name), summary.Level)
+		Preview.Show(summary.Appearance)
+		Preview.SetSilhouette(false)
+		setPlayButtonText("Entrar al mundo")
+	else
+		nameLabel.Text = "Slot " .. summary.Index .. " · vacío"
+		subLabel.Text = string.format('<font color="#%s">Pulsa «Crear nuevo personaje»</font>', Colors.Aqua:ToHex())
+		Preview.Show(CharacterCatalog.Default)
+		Preview.SetSilhouette(true)
+		setPlayButtonText("Crear personaje")
 	end
-
-	for _, model in cardPreviews do
-		if model.Parent then
-			model:PivotTo(CFrame.Angles(0, math.sin(now * 0.9) * 0.6, 0))
-		end
-	end
-end)
-
-local function showMainScreen()
-	slotScreen.Visible = false
-	mainScreen.Visible = true
-	loadingLabel.Visible = true
-
-	for _, child in slotsRow:GetChildren() do
-		if child:IsA("Frame") then
-			child:Destroy()
-		end
-	end
-	table.clear(cardPreviews)
-
-	task.spawn(function()
-		local ok, data = pcall(getMenuRemote.InvokeServer, getMenuRemote)
-		loadingLabel.Visible = false
-		if not ok or not data then
-			loadingLabel.Visible = true
-			loadingLabel.Text = "No se pudieron cargar tus datos. Vuelve a entrar."
-			return
-		end
-		for _, summary in data.Slots do
-			buildSlotCard(summary)
-		end
-	end)
+	showInfo(summary)
 end
 
 --------------------------------------------------------------------------------
--- Pantalla 2: acciones
+-- Acciones
 --------------------------------------------------------------------------------
 
-function openSlot(index)
-	if busy then
+local function selectSlot(index)
+	local summary = summaries[index]
+	if busy or mode ~= "select" or not summary then
+		return
+	end
+	if summary.Locked then
+		slotPanel:Shake(index)
+		toast("Slot " .. index .. " bloqueado: requiere nivel " .. summary.RequiredLevel)
 		return
 	end
 	busy = true
 	local ok, result = pcall(selectSlotRemote.InvokeServer, selectSlotRemote, index)
 	busy = false
-
 	if not ok or not result or not result.Ok then
-		toast(if ok and result then result.Message else "Error al abrir el slot")
+		toast(if ok and result then result.Message else "No se pudo abrir el slot")
 		return
 	end
-
-	currentSlot = result.Slot
-	slotTitle.Text = "Slot " .. currentSlot.Index .. "  ·  Nivel " .. currentSlot.Level
-	showRace(currentSlot.Race)
-	updateSpinButton()
-	mainScreen.Visible = false
-	slotScreen.Visible = true
+	summaries[index] = result.Slot
+	selected = index
+	slotPanel:SetSelected(index)
+	showSelected()
 end
 
-local function showBanner(raceId)
-	local race = Config.Races[raceId]
-	local rarity = Config.Rarities[race.Rarity]
-	banner.Text = "¡" .. race.Name .. "!  (" .. rarity.Name .. ")"
-	banner.TextColor3 = rarity.Color
-	banner.TextTransparency = 0
-	banner.TextStrokeTransparency = 0.2
-	banner.Size = UDim2.new(0.9, 0, 0, 40)
-	TweenService:Create(banner, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Size = UDim2.new(0.9, 0, 0, 80),
-	}):Play()
-	task.delay(2, function()
-		TweenService:Create(banner, TweenInfo.new(0.5), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
-	end)
-end
-
--- Animación tipo ruleta: pasa por varias razas y se frena en la que tocó
-local function playSpinAnimation(finalRaceId)
-	local steps = 24
-	local previous = nil
-	for step = 1, steps do
-		local raceId = finalRaceId
-		if step < steps then
-			repeat
-				raceId = Config.DisplayOrder[math.random(1, #Config.DisplayOrder)]
-			until raceId ~= previous
-		end
-		previous = raceId
-		showRace(raceId)
-		task.wait(0.04 + (step / steps) ^ 2 * 0.3)
-	end
-end
-
-spinButton.Activated:Connect(function()
-	if busy or not currentSlot then
+local function startCreator(editMode)
+	local summary = selected and summaries[selected]
+	if busy or not summary or summary.Locked then
 		return
 	end
-	if currentSlot.Spins <= 0 then
-		toast("No te quedan spins")
+	if editMode and not summary.Created then
 		return
 	end
-
-	-- Si tienes una raza Mítica o Legendaria, pide confirmación
-	local rarityId = Config.Races[currentSlot.Race].Rarity
-	if (rarityId == "Mythic" or rarityId == "Legendary") and not confirmSpin then
-		confirmSpin = true
-		spinButton.Text = "¿Seguro? Perderás tu raza"
-		UI.setButtonColor(spinButton, Colors.Red)
-		task.delay(3, function()
-			if confirmSpin and not busy then
-				updateSpinButton()
+	if not editMode and summary.Created then
+		return
+	end
+	draft = CharacterCatalog.Sanitize(if editMode then summary.Appearance else CharacterCatalog.Default)
+	customizePanel:SetAppearance(draft)
+	customizePanel:SelectTab("Hair")
+	customizePanel:SetBusy(false)
+	Preview.SetSilhouette(false)
+	Preview.Show(draft)
+	nameBox.Text = ""
+	nameLabel.Text = summary.Name or ""
+	subLabel.Text = "Humano · Nivel " .. summary.Level
+	updateSummary()
+	setMode(if editMode then "edit" else "create")
+	if not editMode then
+		task.delay(0.4, function()
+			if mode == "create" then
+				nameBox:CaptureFocus()
 			end
 		end)
+	end
+end
+
+local function cancelCreator()
+	draft = nil
+	setMode("select")
+	Preview.SetZoom(0)
+	showSelected()
+end
+
+local function confirmCreator()
+	local summary = selected and summaries[selected]
+	if busy or not summary or not draft then
 		return
 	end
-
-	busy = true
-	confirmSpin = false
-	spinButton.Text = "Girando..."
-	local ok, result = pcall(spinRemote.InvokeServer, spinRemote)
-	if ok and result and result.Ok then
-		playSpinAnimation(result.Race)
-		currentSlot.Race = result.Race
-		currentSlot.Spins = result.Spins
-		showBanner(result.Race)
+	if mode == "create" then
+		local name, problem = CharacterCatalog.CheckName(nameBox.Text)
+		if not name then
+			toast(problem)
+			nameBox:CaptureFocus()
+			return
+		end
+		busy = true
+		customizePanel:SetBusy(true)
+		local ok, result =
+			pcall(createCharacterRemote.InvokeServer, createCharacterRemote, selected, "Human", draft, name)
+		busy = false
+		customizePanel:SetBusy(false)
+		if not ok or not result or not result.Ok then
+			toast(if ok and result then result.Message else "No se pudo crear el personaje")
+			return
+		end
+		summaries[selected] = result.Slot
+		showBanner("¡" .. result.Slot.Name .. " ha nacido!")
 	else
-		toast(if ok and result then result.Message else "Error al hacer spin")
+		busy = true
+		customizePanel:SetBusy(true)
+		local ok, result = pcall(saveAppearanceRemote.InvokeServer, saveAppearanceRemote, selected, draft)
+		busy = false
+		customizePanel:SetBusy(false)
+		if not ok or not result or not result.Ok then
+			toast(if ok and result then result.Message else "No se pudieron guardar los cambios")
+			return
+		end
+		summaries[selected] = result.Slot
+		toast("Cambios guardados", Colors.Green)
 	end
-	updateSpinButton()
-	busy = false
-end)
+	draft = nil
+	slotPanel:SetSlots(summaries)
+	setMode("select")
+	Preview.SetZoom(0)
+	showSelected()
+end
 
-playButton.Activated:Connect(function()
-	if busy or not currentSlot then
+local function play()
+	local summary = selected and summaries[selected]
+	if busy or not summary then
+		return
+	end
+	if not summary.Created then
+		startCreator(false)
 		return
 	end
 	busy = true
 	local ok, result = pcall(playRemote.InvokeServer, playRemote)
 	busy = false
-
 	if ok and result and result.Ok then
 		Menu.Close()
 		if onPlay then
@@ -789,35 +628,113 @@ playButton.Activated:Connect(function()
 	else
 		toast(if ok and result then result.Message else "Error al entrar")
 	end
-end)
+end
 
-backButton.Activated:Connect(function()
-	if not busy then
-		showMainScreen()
+playButton.Activated:Connect(play)
+customizeButton.Activated:Connect(function()
+	if not customizeButton:GetAttribute("Disabled") then
+		startCreator(true)
 	end
 end)
 
--- Modo prueba: elegir raza directamente
-function chooseRace(raceId)
-	if busy or not currentSlot or raceId == currentSlot.Race then
+slotPanel = SlotPanel.new(gui, {
+	OnSelect = selectSlot,
+	OnCreate = function()
+		startCreator(false)
+	end,
+})
+table.insert(scales, slotPanel.Scale)
+
+customizePanel = CustomizePanel.new(gui, {
+	OnChange = function(field, _, appearance)
+		draft = table.clone(appearance)
+		Preview.Show(draft)
+		updateSummary()
+		if field == "Shoes" or field == "ShoesColor" then
+			Preview.FocusFeet()
+		end
+	end,
+	OnConfirm = confirmCreator,
+	OnCancel = cancelCreator,
+	OnTab = function(tabId)
+		if mode == "select" then
+			return -- (al construir el panel o volver al menú no se mueve la cámara)
+		end
+		if tabId == "Hair" or tabId == "Face" then
+			Preview.SetZoom(0.7)
+		elseif tabId == "Shoes" then
+			Preview.FocusFeet()
+		else
+			Preview.SetZoom(0)
+		end
+	end,
+	OnLockedRace = function(raceName)
+		toast(raceName .. ": raza bloqueada. ¡Llegará en una futura actualización!", Colors.Gold)
+	end,
+})
+customizePanel.Root.Visible = false
+table.insert(scales, customizePanel.Scale)
+
+-- Misma escala para todos los grupos (diseño a 1920x1080)
+local function updateScales()
+	local size = Workspace.CurrentCamera.ViewportSize
+	local scale = math.clamp(math.min(size.Y / 1080, size.X / 1920), 0.4, 1.6)
+	for _, uiScale in scales do
+		uiScale.Scale = scale
+	end
+end
+Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScales)
+updateScales()
+
+--------------------------------------------------------------------------------
+-- Cada fotograma: escenario, personaje y cámara
+--------------------------------------------------------------------------------
+
+RunService.RenderStepped:Connect(function(dt)
+	if not gui.Enabled then
 		return
 	end
-	busy = true
-	local ok, result = pcall(setRaceRemote.InvokeServer, setRaceRemote, raceId)
-	busy = false
+	Stage.Update(os.clock())
+	Preview.Update(dt)
+	local ready = Preview.IsReady()
+	loadingLabel.Visible = not ready
+	if ready then
+		customizePanel:EnsurePage()
+	end
+end)
 
-	if ok and result and result.Ok then
-		currentSlot.Race = result.Race
-		showRace(result.Race)
-		updateSpinButton()
-		toast("Modo prueba: ahora eres " .. Config.Races[result.Race].Name, Color3.fromRGB(255, 210, 90))
-	else
-		toast(if ok and result then result.Message else "Error al cambiar de raza")
+--------------------------------------------------------------------------------
+-- Cargar los slots
+--------------------------------------------------------------------------------
+
+local function loadSlots()
+	selected = nil
+	local ok, data = pcall(getMenuRemote.InvokeServer, getMenuRemote)
+	if not ok or not data then
+		toast("No se pudieron cargar tus datos. Vuelve a entrar.")
+		return
+	end
+	summaries = {}
+	for _, summary in data.Slots do
+		summaries[summary.Index] = summary
+	end
+	-- Esperar a los cuerpos y pelos del creador (para retratos y vista previa)
+	local deadline = os.clock() + 15
+	while not Preview.IsReady() and os.clock() < deadline do
+		task.wait(0.1)
+	end
+	slotPanel:SetSlots(summaries)
+	-- Elegir el primer slot disponible
+	for index = 1, #summaries do
+		if summaries[index] and not summaries[index].Locked then
+			selectSlot(index)
+			break
+		end
 	end
 end
 
 --------------------------------------------------------------------------------
--- API
+-- API (la usa client/init.client.luau)
 --------------------------------------------------------------------------------
 
 function Menu.Init(onPlayCallback)
@@ -825,16 +742,30 @@ function Menu.Init(onPlayCallback)
 end
 
 function Menu.Open()
-	local camera = Workspace.CurrentCamera
-	camera.CameraType = Enum.CameraType.Scriptable -- la mueve el RenderStepped de arriba
-
 	gui.Enabled = true
-	showMainScreen()
+	mode = "select"
+	draft = nil
+	customizePanel.Root.Visible = false
+	info.Visible = true
+	slotPanel:SetMode("select")
+	summaryRow.Visible = false
+	nameBox.Visible = false
+	nameLabel.Visible = true
+	Stage.Enter()
+	Preview.Enabled = true
+	Preview.SetZoom(0)
+	Workspace.CurrentCamera.CameraType = Enum.CameraType.Scriptable
+	task.spawn(loadSlots)
 end
 
 function Menu.Close()
 	gui.Enabled = false
-	Workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
+	Preview.Enabled = false
+	Preview.Destroy()
+	Stage.Exit()
+	local camera = Workspace.CurrentCamera
+	camera.CameraType = Enum.CameraType.Custom
+	camera.FieldOfView = 70
 end
 
 return Menu

@@ -1,4 +1,4 @@
-# Slime Rebirth — Hoja de ruta
+# Slime Ascension — Hoja de ruta
 
 Estado del proyecto por fases. Se actualiza al terminar cada fase.
 

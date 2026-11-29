@@ -154,7 +154,11 @@ local function getCalibration(name)
 		cache[name] = calibration or false
 		if not calibration then
 			warn(
-				"[Slime Rebirth] Modelo 3D " .. name .. " no disponible: " .. reason .. ". Se usa el diseño de piezas."
+				"[Slime Ascension] Modelo 3D "
+					.. name
+					.. " no disponible: "
+					.. reason
+					.. ". Se usa el diseño de piezas."
 			)
 		end
 	end
@@ -216,6 +220,18 @@ function MeshRig.Build(name, root, scale, model)
 		motor.C0 = part0.CFrame:ToObjectSpace(pivot)
 		motor.C1 = part1.CFrame:ToObjectSpace(pivot)
 		motor.Parent = part1
+	end
+	-- Piezas sueltas (espada, escudo...): soldadas a la pieza que dice su "Attach"
+	for partName, info in data.Parts do
+		if info.Attach and byName[info.Attach] then
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0 = byName[info.Attach]
+			weld.Part1 = byName[partName]
+			weld.Parent = byName[partName]
+			if info.Hidden then
+				byName[partName].Transparency = 1
+			end
+		end
 	end
 	return byName
 end

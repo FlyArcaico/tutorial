@@ -1,0 +1,4 @@
+Plantilla oficial de Roblox para ropa por capas (jaulas interior/exterior y esqueleto R15).
+Origen: https://prod.docsiteassets.roblox.com/assets/modeling/meshes/reference-files/Clothing_Cage_Templates.zip
+(enlazada desde https://create.roblox.com/docs/art/accessories/creating/modeling-setup)
+No editar: los scripts la abren y trabajan sobre copias.

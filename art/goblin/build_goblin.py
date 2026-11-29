@@ -1,4 +1,4 @@
-# Slime Rebirth — Goblin de nivel 1 (modelo de Blender)
+# Slime Ascension — Goblin de nivel 1 (modelo de Blender)
 #
 # Crea el Goblin entero con código (formas orgánicas, materiales y colores de piel),
 # lo guarda como .blend editable y saca imágenes de vista previa.

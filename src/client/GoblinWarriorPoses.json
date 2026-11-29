@@ -1,0 +1,61 @@
+{
+	"_info": "Poses del Goblin Guerrero (las lee client/AnimationData y el script de Blender art/goblin_warrior/preview_poses.py). Ángulos en grados, en los ejes de Blender (X, Y, Z; X negativo en un brazo = hacia delante; X positivo en Waist = inclinarse hacia delante; Z negativo en Waist = girar el pecho a la derecha). Cada fotograma parte de Stance y cambia solo las articulaciones que lista. RootMove = desplazamiento del cuerpo en unidades de Blender (X, Y, Z; Y negativo = hacia delante).",
+	"Stance": {
+		"Root": [0, 0, -22],
+		"Waist": [10, 0, 12],
+		"Neck": [-8, 0, 12],
+		"LeftShoulder": [-30, 0, -55],
+		"LeftElbow": [-70, 0, 0],
+		"LeftWrist": [0, 0, 0],
+		"RightShoulder": [-22, 20, -30],
+		"RightElbow": [-62, 0, 0],
+		"RightWrist": [-25, 0, -20],
+		"LeftHip": [-22, -9, 0],
+		"LeftKnee": [28, 0, 0],
+		"LeftAnkle": [-6, 0, 0],
+		"RightHip": [14, 10, 0],
+		"RightKnee": [24, 0, 0],
+		"RightAnkle": [-14, 0, 0]
+	},
+	"Animations": {
+		"Idle": {
+			"Length": 2.4,
+			"Loop": true,
+			"Frames": [
+				{ "Time": 0, "Pose": {} },
+				{ "Time": 1.2, "Pose": { "Waist": [13, 0, 12], "Neck": [-11, 0, 14], "RightElbow": [-67, 0, 0], "LeftElbow": [-74, 0, 0], "RootMove": [0, 0, -0.03] } },
+				{ "Time": 2.4, "Pose": {} }
+			]
+		},
+		"Slash": {
+			"Length": 0.85,
+			"Frames": [
+				{ "Time": 0, "Pose": {} },
+				{ "Time": 0.3, "Pose": { "Waist": [0, 0, -20], "Neck": [-6, 0, 0], "RightShoulder": [-150, 40, 0], "RightElbow": [-70, 0, 0], "RightWrist": [-20, 0, 0] } },
+				{ "Time": 0.45, "Ease": "Out", "Pose": { "Waist": [14, 0, 22], "Neck": [-10, 0, 14], "RightShoulder": [-45, -5, 0], "RightElbow": [-10, 0, 0], "RightWrist": [10, 0, 0], "RootMove": [0, -0.12, -0.04] } },
+				{ "Time": 0.6, "Pose": { "Waist": [16, 0, 26], "Neck": [-10, 0, 14], "RightShoulder": [-25, -25, 15], "RightElbow": [-20, 0, 0], "RightWrist": [10, 0, 0], "RootMove": [0, -0.14, -0.05] } },
+				{ "Time": 0.85, "Pose": {} }
+			]
+		},
+		"DoubleSlash": {
+			"Length": 1.55,
+			"Frames": [
+				{ "Time": 0, "Pose": {} },
+				{ "Time": 0.35, "Pose": { "Waist": [-6, 0, -18], "Neck": [-14, 0, -4], "RightShoulder": [-170, 20, 0], "RightElbow": [-50, 0, 0], "RightWrist": [-40, 0, 0], "LeftShoulder": [-40, 0, -45], "LeftKnee": [36, 0, 0], "RightKnee": [34, 0, 0], "RootMove": [0, 0.04, -0.08] } },
+				{ "Time": 0.6, "Pose": { "Waist": [-7, 0, -19], "Neck": [-14, 0, -4], "RightShoulder": [-174, 22, 0], "RightElbow": [-48, 0, 0], "RightWrist": [-42, 0, 0], "LeftShoulder": [-40, 0, -45], "LeftKnee": [38, 0, 0], "RightKnee": [36, 0, 0], "RootMove": [0, 0.04, -0.09] } },
+				{ "Time": 0.72, "Ease": "Out", "Pose": { "Waist": [18, 0, 24], "Neck": [-10, 0, 14], "RightShoulder": [-40, -15, 0], "RightElbow": [-10, 0, 0], "RightWrist": [15, 0, 0], "RootMove": [0, -0.16, -0.06] } },
+				{ "Time": 0.88, "Pose": { "Waist": [12, 0, 30], "Neck": [-8, 0, 18], "RightShoulder": [-80, 0, 55], "RightElbow": [-20, 0, 0], "RightWrist": [-30, 0, 0], "RootMove": [0, -0.16, -0.05] } },
+				{ "Time": 1.02, "Ease": "Out", "Pose": { "Waist": [10, 0, -15], "Neck": [-8, 0, 0], "RightShoulder": [-85, 30, -55], "RightElbow": [-10, 0, 0], "RightWrist": [0, 0, 0], "RootMove": [0, -0.22, -0.05] } },
+				{ "Time": 1.18, "Pose": { "Waist": [10, 0, -22], "Neck": [-8, 0, -4], "RightShoulder": [-70, 45, -75], "RightElbow": [-15, 0, 0], "RightWrist": [0, 0, 0], "RootMove": [0, -0.22, -0.05] } },
+				{ "Time": 1.55, "Pose": {} }
+			]
+		},
+		"Block": {
+			"Length": 0.2,
+			"Frames": [
+				{ "Time": 0, "Pose": { "Waist": [4, 0, 20], "Neck": [-14, 0, 10], "LeftShoulder": [-45, 0, -80], "LeftElbow": [-95, 0, 0], "LeftWrist": [0, 0, 0], "RightShoulder": [-15, 25, -20], "RightElbow": [-75, 0, 0], "LeftKnee": [38, 0, 0], "RightKnee": [34, 0, 0], "RootMove": [0, 0.03, -0.1] } },
+				{ "Time": 0.2, "Pose": { "Waist": [4, 0, 20], "Neck": [-14, 0, 10], "LeftShoulder": [-45, 0, -80], "LeftElbow": [-95, 0, 0], "LeftWrist": [0, 0, 0], "RightShoulder": [-15, 25, -20], "RightElbow": [-75, 0, 0], "LeftKnee": [38, 0, 0], "RightKnee": [34, 0, 0], "RootMove": [0, 0.03, -0.1] } }
+			]
+		}
+	}
+}

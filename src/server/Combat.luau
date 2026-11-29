@@ -772,7 +772,8 @@ local function tick(player, dt, now)
 end
 
 -- Daño de los monstruos a un jugador: resistencias y bloqueo
-function Combat.DamagePlayer(character, damage, isMagic)
+-- unblockable: el golpe atraviesa la guardia (doble tajo del Goblin Guerrero)
+function Combat.DamagePlayer(character, damage, isMagic, unblockable)
 	local player = Players:GetPlayerFromCharacter(character)
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if not humanoid then
@@ -790,7 +791,9 @@ function Combat.DamagePlayer(character, damage, isMagic)
 
 	local state = getState(player)
 	state.LastCombat = os.clock()
-	if state.Guarding then
+	if state.Guarding and unblockable then
+		notify(player, "¡Imbloqueable! Apártate del doble tajo", Color3.fromRGB(255, 110, 90))
+	elseif state.Guarding then
 		-- Bloqueado: no hace daño, pero gasta la barra de bloqueo
 		state.Guard -= damage
 		state.LastGuard = os.clock()

@@ -18,6 +18,11 @@ local Remotes = {
 	Spin = make("RemoteFunction", "Spin"), -- tirar por una raza
 	Play = make("RemoteFunction", "Play"), -- entrar al mundo
 	SetRace = make("RemoteFunction", "SetRace"), -- modo prueba: elegir raza sin Spin
+	CreateCharacter = make("RemoteFunction", "CreateCharacter"), -- creador: crear el personaje de un slot vacío
+	EquipItem = make("RemoteFunction", "EquipItem"), -- equipo: ponerse una pieza (gearId)
+	UnequipSlot = make("RemoteFunction", "UnequipSlot"), -- equipo: quitar lo de un hueco
+	SetVisualHidden = make("RemoteFunction", "SetVisualHidden"), -- equipo: esconder/mostrar el modelo de un hueco
+	SaveAppearance = make("RemoteFunction", "SaveAppearance"), -- creador: cambiar el aspecto de un personaje
 	ReturnToMenu = make("RemoteEvent", "ReturnToMenu"), -- volver al menú
 
 	-- Juego

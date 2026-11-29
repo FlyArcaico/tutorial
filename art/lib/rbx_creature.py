@@ -1,4 +1,4 @@
-# Slime Rebirth — biblioteca común para crear monstruos en Blender y llevarlos a Roblox.
+# Slime Ascension — biblioteca común para crear monstruos en Blender y llevarlos a Roblox.
 #
 # La usan los scripts de cada monstruo (por ejemplo art/goblin_warrior/build_goblin_warrior.py).
 # (El Goblin de nivel 1 tiene su propio script, aprobado, y no usa esta biblioteca.)
@@ -466,6 +466,10 @@ def export_game_model(
     atlas_size=1024,
     hull_thickness=0.02,
     outline_rgb=(0.012, 0.016, 0.008),
+    hull_offsets=None,
+    export_subdir="export",
+    export_scale=1.0,
+    apply_transforms=False,
 ):
     """
     parts:   {pieza R15: [objetos]}
@@ -540,7 +544,7 @@ def export_game_model(
     pixels[corner:, corner:, 0:3] = outline_rgb
     atlas.pixels.foreach_set(pixels.ravel())
     atlas.update()
-    export_dir = os.path.join(out_dir, "export")
+    export_dir = os.path.join(out_dir, export_subdir)
     os.makedirs(export_dir, exist_ok=True)
     atlas.filepath_raw = os.path.join(export_dir, name + "_Texture.png")
     atlas.file_format = "PNG"
@@ -557,13 +561,19 @@ def export_game_model(
     bsdf.inputs["Roughness"].default_value = 0.7
 
     # 3) Contorno anime: copia un poco más gruesa con las caras al revés
+    #    hull_offsets (opcional): función(objetos con contorno, objetos del juego) que
+    #    devuelve {nombre: [desplazamiento por vértice]} para afinar el contorno donde una
+    #    pieza toca o queda debajo de otra (si no, grosor fijo hacia fuera)
+    custom = hull_offsets([o for o in game_objects if o.name in hulled], game_objects) if hull_offsets else {}
+
     def make_hull(ob):
         bm = bmesh.new()
         bm.from_mesh(ob.data)
         bm.transform(ob.matrix_world)
         bm.normal_update()
+        offsets = custom.get(ob.name)
         for v in bm.verts:
-            v.co += v.normal * hull_thickness
+            v.co += offsets[v.index] if offsets else v.normal * hull_thickness
         bmesh.ops.reverse_faces(bm, faces=bm.faces)
         uv = bm.loops.layers.uv.active
         for face in bm.faces:
@@ -590,6 +600,16 @@ def export_game_model(
         for attr in list(target.data.color_attributes):
             target.data.color_attributes.remove(attr)
         final[part] = target
+
+    # 4b) (opcional) transformaciones aplicadas y escala de exportación: cada pieza queda con
+    #     su origen en (0, 0, 0) = entre los pies, sin giro ni escala de objeto
+    if apply_transforms or export_scale != 1.0:
+        for ob in final.values():
+            ob.data.transform(Matrix.Scale(export_scale, 4) @ ob.matrix_world)
+            ob.matrix_world = Matrix.Identity(4)
+            ob.data.update()
+        root_center = Vector(root_center) * export_scale
+        joints = [(j, a, b, Vector(pos) * export_scale) for j, a, b, pos in joints]
 
     # 5) Medidas y triángulos
     info, total = {}, 0

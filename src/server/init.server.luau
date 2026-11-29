@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 -- El personaje no aparece hasta que el jugador pulsa "Jugar" en el menú
 Players.CharacterAutoLoads = false
 
+local CharacterAssets = require(script.CharacterAssets)
 local Combat = require(script.Combat)
 local Monsters = require(script.Monsters)
 local Physics = require(script.Physics)
@@ -12,6 +13,7 @@ local Remotes = require(script.Remotes)
 local World = require(script.World)
 
 Physics.Setup()
+CharacterAssets.Start() -- pelos y cuerpos del creador de personajes (en segundo plano)
 World.Build()
 Monsters.SetKillHandler(PlayerData.OnMonsterKilled)
 Monsters.Start()
@@ -60,6 +62,14 @@ Remotes.SetRace.OnServerInvoke = function(player, raceId)
 	return PlayerData.SetRace(player, raceId)
 end
 
+Remotes.CreateCharacter.OnServerInvoke = function(player, index, raceId, appearance, name)
+	return PlayerData.CreateCharacter(player, index, raceId, appearance, name)
+end
+
+Remotes.SaveAppearance.OnServerInvoke = function(player, index, appearance)
+	return PlayerData.SaveAppearance(player, index, appearance)
+end
+
 Remotes.Play.OnServerInvoke = function(player)
 	return PlayerData.Play(player)
 end
@@ -84,6 +94,42 @@ end
 
 Remotes.Equip.OnServerInvoke = function(player, weaponId)
 	return PlayerData.Equip(player, weaponId)
+end
+
+-- Equipo modular (el servidor valida todo: que tengas la pieza, el hueco, el nivel y la raza)
+local lastEquipRequest = {} -- [Player] = tiempo (evita que se pidan cambios a lo loco)
+local function equipCooldown(player)
+	local now = os.clock()
+	if now - (lastEquipRequest[player] or 0) < 0.2 then
+		return true
+	end
+	lastEquipRequest[player] = now
+	return false
+end
+Players.PlayerRemoving:Connect(function(player)
+	lastEquipRequest[player] = nil
+end)
+local BUSY = { Ok = false, Message = "Espera un momento" }
+
+Remotes.EquipItem.OnServerInvoke = function(player, gearId)
+	if equipCooldown(player) then
+		return BUSY
+	end
+	return PlayerData.EquipItem(player, gearId)
+end
+
+Remotes.UnequipSlot.OnServerInvoke = function(player, slotId)
+	if equipCooldown(player) then
+		return BUSY
+	end
+	return PlayerData.UnequipSlot(player, slotId)
+end
+
+Remotes.SetVisualHidden.OnServerInvoke = function(player, slotId, hidden)
+	if equipCooldown(player) then
+		return BUSY
+	end
+	return PlayerData.SetVisualHidden(player, slotId, hidden)
 end
 
 Remotes.AllocateStat.OnServerInvoke = function(player, statId)

@@ -46,6 +46,263 @@ function Tests.Run(modules)
 		check(Config.Races[raceId] ~= nil, "DisplayOrder: raza desconocida " .. raceId)
 	end
 
+	-- Creador de personajes: catálogo, validación de datos y nombres
+	do
+		local CharacterCatalog = require(ReplicatedStorage.Shared.CharacterCatalog)
+		local default = CharacterCatalog.Sanitize(nil)
+		for field, id in CharacterCatalog.Default do
+			check(default[field] == id, "Creador: valor por defecto inválido en " .. field)
+		end
+		for _, entry in CharacterCatalog.Races do
+			check(Config.Races[entry.Id] ~= nil, "Creador: raza desconocida " .. entry.Id)
+		end
+		check(CharacterCatalog.IsRaceCreatable("Human"), "Creador: Humano debe poder crearse")
+		for _, hair in CharacterCatalog.Hairs do
+			check(type(hair.AssetId) == "number" and hair.AssetId > 0, "Creador: peinado sin AssetId " .. hair.Id)
+		end
+		for _, face in CharacterCatalog.Faces do
+			check(type(face.AssetId) == "number" and face.AssetId > 0, "Creador: cara sin AssetId " .. face.Id)
+			check(CharacterCatalog.Get("Skin", face.Skin) ~= nil, "Creador: cara con piel desconocida " .. face.Id)
+		end
+		local forced = CharacterCatalog.Sanitize({ Face = "Diablo", Skin = "Deep" })
+		check(forced.Skin == CharacterCatalog.Get("Face", "Diablo").Skin, "Creador: la cara no fija la piel")
+		check(not CharacterCatalog.IsRaceCreatable("Slime"), "Creador: Slime aún no debe poder crearse")
+		for _, outfit in CharacterCatalog.Outfits do
+			check(CharacterCatalog.Get("OutfitColor", outfit.Main) ~= nil, "Creador: color principal de " .. outfit.Id)
+			check(
+				CharacterCatalog.Get("OutfitColor2", outfit.Secondary) ~= nil,
+				"Creador: color secundario de " .. outfit.Id
+			)
+		end
+		-- datos malos o tramposos del cliente
+		local hacked = CharacterCatalog.Sanitize({ Hair = "NoExiste", Height = 50, Skin = 12, Outfit = "Mage" })
+		check(hacked.Hair == CharacterCatalog.Default.Hair, "Creador: peinado inválido no se corrige")
+		check(hacked.Height == CharacterCatalog.Height.Max, "Creador: altura fuera de límites no se corrige")
+		check(hacked.Skin == CharacterCatalog.Default.Skin, "Creador: piel inválida no se corrige")
+		check(hacked.Outfit == "Mage", "Creador: un atuendo válido se pierde")
+		check(
+			CharacterCatalog.Sanitize({ Height = 0 / 0 }).Height == CharacterCatalog.Height.Default,
+			"Creador: altura NaN"
+		)
+		check(CharacterCatalog.CheckName("Kaelen") == "Kaelen", "Creador: nombre válido rechazado")
+		check(CharacterCatalog.CheckName("  Ana  María ") == "Ana María", "Creador: espacios del nombre")
+		check(CharacterCatalog.CheckName("ab") == nil, "Creador: nombre demasiado corto aceptado")
+		check(CharacterCatalog.CheckName(string.rep("a", 17)) == nil, "Creador: nombre demasiado largo aceptado")
+		check(CharacterCatalog.CheckName("<b>hola</b>") == nil, "Creador: nombre con símbolos aceptado")
+	end
+
+	-- Equipo modular y migraciones de datos (con perfiles de prueba: nunca datos reales)
+	do
+		local DataMigrations = require(script.Parent.DataMigrations)
+		local EquipmentCatalog = require(ReplicatedStorage.Shared.EquipmentCatalog)
+		local EquipmentService = require(script.Parent.EquipmentService)
+		local EquipmentVisuals = require(ReplicatedStorage.Shared.EquipmentVisuals)
+		local copy = DataMigrations.DeepCopy
+
+		local function deepEqual(a, b)
+			if type(a) ~= "table" or type(b) ~= "table" then
+				return a == b
+			end
+			for key, value in a do
+				if not deepEqual(value, b[key]) then
+					return false
+				end
+			end
+			for key in b do
+				if a[key] == nil then
+					return false
+				end
+			end
+			return true
+		end
+
+		for _, problem in EquipmentCatalog.Problems() do
+			check(false, "Equipo: " .. problem)
+		end
+		for _, problem in EquipmentVisuals.Problems() do
+			check(false, "Equipo (aspecto): " .. problem)
+		end
+		for _, weaponId in Config.WeaponOrder do
+			local item = EquipmentCatalog.GetItem(weaponId)
+			check(item ~= nil and item.Slot == "MainHand", "Equipo: falta la espada " .. weaponId)
+		end
+
+		-- Perfil antiguo de prueba (formato de antes del equipo)
+		local function legacySlot(fields)
+			local slot = {
+				Level = 1,
+				XP = 0,
+				Gold = 0,
+				Race = "Human",
+				Spins = Config.StartingSpins,
+				Skills = {},
+				Absorbed = {},
+				Inventory = {},
+				StatPoints = {},
+				Weapons = {},
+				SkillTries = {},
+			}
+			for key, value in fields do
+				slot[key] = value
+			end
+			return slot
+		end
+		local original = {
+			Slots = {
+				legacySlot({
+					Level = 12,
+					XP = 30,
+					Gold = 500,
+					Spins = 3,
+					Inventory = { HealthPotion = 2 },
+					StatPoints = { Strength = 4 },
+					Weapons = { IronSword = true, SteelSword = true, OldAxe = true },
+					Equipped = "SteelSword",
+				}),
+				legacySlot({}),
+				legacySlot({
+					Level = 7,
+					Race = "Slime",
+					Skills = { Dash = true },
+					Absorbed = { Wolf = 3 },
+					Created = true,
+					Name = "Prueba",
+					Appearance = { Hair = "Spiky" },
+				}),
+			},
+			Settings = { DamageNumbers = true },
+		}
+		local data = copy(original)
+		local ok, report = DataMigrations.Run(data)
+		check(ok, "Migración: falló con un perfil antiguo: " .. tostring(if ok then "" else report))
+		if ok then
+			local s1, s2, s3 = data.Slots[1], data.Slots[2], data.Slots[3]
+			check(data.DataVersion == DataMigrations.CurrentVersion, "Migración: no marca la versión")
+			local backup = data.Backups and data.Backups.BeforeEquipment
+			check(
+				backup ~= nil and deepEqual(backup.Slots, original.Slots),
+				"Migración: copia de seguridad incorrecta"
+			)
+			check(
+				s1.Level == 12 and s1.Gold == 500 and s1.XP == 30 and s1.Spins == 3,
+				"Migración: cambió el progreso"
+			)
+			check(deepEqual(s1.Inventory, { HealthPotion = 2 }), "Migración: cambió el inventario")
+			check(
+				s1.Weapons.IronSword and s1.Weapons.SteelSword and s1.Weapons.OldAxe,
+				"Migración: se perdieron armas"
+			)
+			check(EquipmentService.FindGearByItem(s1, "IronSword") ~= nil, "Migración: espada de hierro sin pieza")
+			check(EquipmentService.FindGearByItem(s1, "SteelSword") ~= nil, "Migración: espada de acero sin pieza")
+			check(
+				EquipmentService.FindGearByItem(s1, "OldAxe") == nil,
+				"Migración: inventó una pieza de un arma desconocida"
+			)
+			local mainHand = s1.Equipment.MainHand and s1.Gear[s1.Equipment.MainHand]
+			check(mainHand and mainHand.Item == "SteelSword", "Migración: no se equipó la espada que llevaba")
+			check(s1.Equipped == "SteelSword", "Migración: cambió el arma equipada")
+			check(s1.Created == true and type(s1.Appearance) == "table", "Migración: slot jugado sin personaje")
+			check(s2.Created == false and next(s2.Gear) == nil, "Migración: slot vacío alterado")
+			check(s3.Name == "Prueba" and s3.Appearance.Hair == "Spiky", "Migración: cambió un personaje creado")
+			check(s3.Skills.Dash and s3.Absorbed.Wolf == 3, "Migración: cambió el progreso del Slime")
+			check(deepEqual(data.Settings, original.Settings), "Migración: cambiaron los ajustes")
+
+			-- Segunda (y tercera) vez: no cambia nada
+			local snapshot = copy(data)
+			local again = DataMigrations.Run(data)
+			DataMigrations.Run(data)
+			check(again and deepEqual(snapshot, data), "Migración: no se puede repetir sin cambios")
+		end
+
+		-- Datos rotos: la migración se cancela y no toca nada
+		local broken = { Slots = "roto", Settings = {} }
+		local brokenOk = DataMigrations.Run(broken)
+		check(not brokenOk and broken.Slots == "roto" and broken.DataVersion == nil, "Migración: tocó datos rotos")
+
+		-- Arma equipada que no estaba en Weapons (datos antiguos raros): no se pierde
+		local odd = { Slots = { legacySlot({ Level = 3, Equipped = "IronSword" }) }, Settings = {} }
+		check(DataMigrations.Run(odd), "Migración: falló con un arma equipada sin Weapons")
+		check(
+			odd.Slots[1].Equipped == "IronSword" and odd.Slots[1].Weapons.IronSword,
+			"Migración: perdió el arma equipada"
+		)
+
+		-- Equipar / quitar / esconder, con una armadura de prueba (no queda en el catálogo)
+		EquipmentCatalog.Items.TestArmor = {
+			Id = "TestArmor",
+			Name = "Armadura de prueba",
+			Slot = "Chest",
+			Rarity = "Rare",
+			LevelRequired = 5,
+			Stats = { Defense = 4, Agility = 2 },
+			Visual = "TestArmor",
+		}
+		EquipmentVisuals.Visuals.TestArmor = { Kind = "Rigid" }
+		local testOk, testProblem = pcall(function()
+			local slot = legacySlot({ Level = 6 })
+			EquipmentService.EnsureFields(slot)
+			local armor = EquipmentService.AddGear(slot, "TestArmor", "Test")
+			local sword = EquipmentService.AddGear(slot, "IronSword", "Test")
+			check(armor ~= sword and slot.Gear[armor] and slot.Gear[sword], "Equipo: ids de pieza repetidos")
+			check(not EquipmentService.Equip(slot, "g999", "Human", 6), "Equipo: equipó una pieza que no existe")
+			check(not EquipmentService.Equip(slot, armor, "Human", 4), "Equipo: ignoró el nivel necesario")
+			check(not EquipmentService.Equip(slot, armor, "Slime", 6), "Equipo: el Slime pudo equiparse armadura")
+			check(EquipmentService.Equip(slot, armor, "Human", 6), "Equipo: no se pudo equipar la armadura")
+			check(EquipmentService.Equip(slot, sword, "Human", 6), "Equipo: no se pudo equipar la espada")
+			check(
+				slot.Equipped == "IronSword" and slot.Weapons.IronSword,
+				"Equipo: la espada no llega al sistema antiguo"
+			)
+
+			local bonus = EquipmentCatalog.StatBonus(slot)
+			check(bonus.Defense == 4 and bonus.Agility == 2 and bonus.Strength == 0, "Equipo: bonus de atributos")
+			local before = Config.ComputeStats(slot.Level, "Human", {}, {}, bonus)
+			local plain = Config.ComputeStats(slot.Level, "Human", {}, {})
+			check(before.Defense == plain.Defense + 4, "Equipo: la armadura no suma Defensa")
+			check(
+				deepEqual(Config.ComputeStats(slot.Level, "Human", {}, {}, nil), plain),
+				"Equipo: sin equipo los atributos cambiaron"
+			)
+
+			local shown = false
+			for _, layer in EquipmentVisuals.VisibleLayers(slot) do
+				shown = shown or layer.SlotId == "Chest"
+			end
+			check(shown, "Equipo: la armadura puesta no se ve")
+
+			-- Separación estricta: aspecto, tintes y piezas escondidas no cambian atributos
+			slot.Appearance = require(ReplicatedStorage.Shared.CharacterCatalog).Sanitize({
+				Hair = "Braid",
+				Skin = "Deep",
+				Height = 1.08,
+			})
+			EquipmentService.SetHidden(slot, "Chest", true)
+			EquipmentService.SetDye(slot, armor, "Primary", "Crimson")
+			local after = Config.ComputeStats(slot.Level, "Human", {}, {}, EquipmentCatalog.StatBonus(slot))
+			check(deepEqual(before, after), "Equipo: el aspecto o esconder una pieza cambió los atributos")
+			local visible = {}
+			for _, layer in EquipmentVisuals.VisibleLayers(slot) do
+				visible[layer.SlotId] = true
+			end
+			check(not visible.Chest, "Equipo: una pieza escondida se sigue viendo")
+			check(slot.Equipment.Chest == armor, "Equipo: esconder una pieza la quitó")
+			check(not EquipmentService.SetDye(slot, armor, "Primary", "NoExiste"), "Equipo: aceptó un tinte inválido")
+			check(not EquipmentService.SetHidden(slot, "Inventado", true), "Equipo: aceptó un hueco inválido")
+
+			-- Datos tramposos: pieza en un hueco que no es el suyo, bonus no numéricos
+			slot.Equipment.Head = armor
+			slot.Gear[armor].Bonus = { Defense = 0 / 0, Magic = "9999", Inventado = 50 }
+			local tricky = EquipmentCatalog.StatBonus(slot)
+			check(tricky.Defense == 4 and tricky.Magic == 0, "Equipo: datos tramposos sumaron atributos")
+
+			check(EquipmentService.Unequip(slot, "MainHand"), "Equipo: no se pudo quitar la espada")
+			check(slot.Equipped == nil and slot.Weapons.IronSword, "Equipo: quitar la espada la borró")
+		end)
+		EquipmentCatalog.Items.TestArmor = nil
+		EquipmentVisuals.Visuals.TestArmor = nil
+		check(testOk, "Equipo: error en la prueba: " .. tostring(testProblem))
+	end
+
 	-- Habilidades: cada una tiene su código en Combat
 	for abilityId, ability in Config.Abilities do
 		check(modules.Combat.HasAbilityHandler(abilityId), abilityId .. ": no tiene código en Combat")
@@ -198,6 +455,25 @@ function Tests.Run(modules)
 			check(get("AttackCooldown") > window[2] + 0.15, monsterId .. ": ataca más rápido de lo que golpea")
 			check(get("LeashRange") > get("WanderRadius") + 5, monsterId .. ": LeashRange demasiado pequeño")
 			check(get("RespawnTime") >= get("CorpseTime"), monsterId .. ": reaparece antes de desaparecer su cuerpo")
+			-- Varios ataques (Goblin Guerrero): golpes en orden y sin solaparse con el siguiente
+			for moveName, move in def.Attacks or {} do
+				local last = 0
+				for _, hit in move.Hits do
+					check(hit[1] >= last and hit[1] <= hit[2], monsterId .. "." .. moveName .. ": golpes desordenados")
+					last = hit[2]
+				end
+				check(move.Cooldown > last + 0.15, monsterId .. "." .. moveName .. ": cooldown menor que el ataque")
+				check(
+					not move.Warning or move.Warning <= move.Hits[1][1],
+					monsterId .. "." .. moveName .. ": el aviso acaba tarde"
+				)
+			end
+			if def.Block then
+				check(
+					def.Block.Reduction > 0 and def.Block.Reduction < 1,
+					monsterId .. ": reducción del escudo inválida"
+				)
+			end
 			check(get("ChaseSpeed") > 0 and get("ReturnSpeed") > 0, monsterId .. ": velocidades inválidas")
 		end
 	end

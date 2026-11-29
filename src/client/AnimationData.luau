@@ -1316,6 +1316,83 @@ AnimationData.Monster = {
 		})
 	),
 }
+-- Goblin Guerrero: poses de client/GoblinWarriorPoses.json (las mismas que se ven en
+-- Blender con art/goblin_warrior/preview_poses.py). Están en los ejes de Blender: aquí se
+-- pasan a los Motor6D del juego (que tienen los ejes alineados con el cuerpo).
+do
+	local data = require(script.Parent.GoblinWarriorPoses)
+	local SHORT = {
+		Root = "Root",
+		Waist = "Waist",
+		Neck = "Neck",
+		RightShoulder = "RS",
+		RightElbow = "RE",
+		RightWrist = "RW",
+		LeftShoulder = "LS",
+		LeftElbow = "LE",
+		LeftWrist = "LW",
+		RightHip = "RH",
+		RightKnee = "RK",
+		RightAnkle = "RA",
+		LeftHip = "LH",
+		LeftKnee = "LK",
+		LeftAnkle = "LA",
+	}
+	-- Blender (mira -Y, arriba +Z) -> juego (mira -Z, arriba +Y)
+	local M = CFrame.fromMatrix(Vector3.zero, Vector3.new(-1, 0, 0), Vector3.new(0, 0, 1), Vector3.new(0, 1, 0))
+	local MI = M:Inverse()
+	-- El animador multiplica el desplazamiento del cuerpo por AnimScale = (cadera / 2,9):
+	-- la cadera de este modelo está a 2,66 studs (a escala 1)
+	local ROOT_UNITS = 2.9 / 2.66
+
+	local function jointCFrame(blenderName, values, move)
+		local x, y, z = rad(values[1] or 0), rad(values[2] or 0), rad(values[3] or 0)
+		-- Euler XYZ de Blender = Rz * Ry * Rx
+		local rotation = M * CFrame.Angles(0, 0, z) * CFrame.Angles(0, y, 0) * CFrame.Angles(x, 0, 0) * MI
+		if blenderName == "Root" and move then
+			return CFrame.new(M:VectorToWorldSpace(Vector3.new(move[1], move[2], move[3])) * ROOT_UNITS) * rotation
+		end
+		return rotation
+	end
+
+	local function poseCFrames(framePose)
+		local cframes = {}
+		for blenderName, short in SHORT do
+			local values = framePose[blenderName] or data.Stance[blenderName] or { 0, 0, 0 }
+			cframes[short] = jointCFrame(blenderName, values, framePose.RootMove)
+		end
+		return cframes
+	end
+
+	local set = {}
+	for name, animation in data.Animations do
+		local frames = {}
+		for _, frame in animation.Frames do
+			table.insert(frames, { Time = frame.Time, Ease = frame.Ease or "Sine", CFrames = poseCFrames(frame.Pose) })
+		end
+		local joints = {}
+		for _, short in SHORT do
+			joints[short] = true
+		end
+		set[name] = { Length = animation.Length, Loop = animation.Loop == true, Frames = frames, Joints = joints }
+	end
+
+	-- Andar y correr: las piernas de goblin y los brazos en guardia (espada y escudo listos)
+	local readyArms = poseCFrames({})
+	local function armsReady(animation)
+		for _, frame in animation.Frames do
+			for _, short in { "RS", "RE", "RW", "LS", "LE", "LW" } do
+				frame.CFrames[short] = readyArms[short]
+			end
+		end
+		return animation
+	end
+	set.Walk = armsReady(locomotion(with(GOBLIN_WALK, { Lean = 4, ChestLean = 3, HeadPitch = -4 })))
+	set.Run = armsReady(locomotion(with(GOBLIN_RUN, { Lean = 10, ChestLean = 5, HeadPitch = -8 })))
+	set.Attack = set.Slash
+	AnimationData.Monster.GoblinWarrior = set
+end
+
 -- Combos de espada según la rareza: las mejores espadas tienen más golpes
 AnimationData.SwordCombos = {
 	Common = { "SlashA", "SlashB" },

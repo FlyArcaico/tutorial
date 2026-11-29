@@ -18,3 +18,10 @@ sourcemap.json
 
 # Copias autom·ticas de Blender
 *.blend1
+
+# Cach√© de Python
+__pycache__/
+*.pyc
+
+# Plantilla oficial de Roblox (39 MB): se descarga, ver art/equipment/templates/LEEME.txt
+art/equipment/templates/*.blend

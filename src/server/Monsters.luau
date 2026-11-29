@@ -786,6 +786,12 @@ local function spawnMonster(slot)
 		Dead = false,
 		LastAttack = 0,
 		AttackingUntil = 0,
+		AttackCooldown = nil, -- cooldown del último ataque (si el monstruo tiene varios)
+		AttackCount = 0,
+		CounterReady = false, -- después de cubrirse con el escudo, contraataca fuerte
+		BlockingUntil = 0,
+		BlockReadyAt = 0,
+		RecentHits = {},
 		NextWander = os.clock() + rng:NextNumber(1, 4),
 		WanderGoal = nil,
 		SurroundAngle = rng:NextNumber(-55, 55), -- varios monstruos rodean en vez de amontonarse
@@ -989,6 +995,45 @@ function Monsters.Damage(state, player, amount, color)
 		showDamageNumber(state, "Esquiva", Color3.fromRGB(190, 190, 190))
 		return
 	end
+	-- Escudo (Goblin Guerrero): cubierto, los golpes de frente hacen mucho menos daño; si le
+	-- pegan seguido (y no está atacando), se cubre un momento
+	local block = state.Def.Block
+	local blocked = false
+	if block and attackerRoot then
+		local now = os.clock()
+		local look = flat(state.Root.CFrame.LookVector)
+		local toAttacker = flat(attackerRoot.Position - state.Root.Position)
+		local inFront = look.Magnitude > 0.1
+			and toAttacker.Magnitude > 0.1
+			and look.Unit:Dot(toAttacker.Unit) >= math.cos(math.rad(block.FrontAngle))
+		if state.BlockingUntil > now and inFront then
+			amount *= 1 - block.Reduction
+			blocked = true
+			state.Model:SetAttribute("BlockTick", (state.Model:GetAttribute("BlockTick") or 0) + 1)
+		elseif state.BlockingUntil <= now and state.AttackingUntil <= now and now >= state.BlockReadyAt then
+			local recent = {}
+			for _, t in state.RecentHits do
+				if now - t <= block.Within then
+					table.insert(recent, t)
+				end
+			end
+			table.insert(recent, now)
+			state.RecentHits = recent
+			if #recent >= block.HitsToTrigger then
+				state.RecentHits = {}
+				state.BlockingUntil = now + block.Duration
+				state.BlockReadyAt = now + block.Duration + block.Cooldown
+				state.Model:SetAttribute("Blocking", true)
+				task.delay(block.Duration, function()
+					if state.Model.Parent then
+						state.Model:SetAttribute("Blocking", false)
+					end
+					state.CounterReady = true -- al bajar el escudo, contraataca con el golpe fuerte
+					state.AttackCount = 0
+				end)
+			end
+		end
+	end
 	amount = math.max(1, math.floor(amount + 0.5))
 	if player then
 		state.LastHitBy = player
@@ -1006,7 +1051,7 @@ function Monsters.Damage(state, player, amount, color)
 		end
 	end
 	humanoid:TakeDamage(amount)
-	showDamageNumber(state, amount, color or WHITE)
+	showDamageNumber(state, amount, if blocked then Color3.fromRGB(150, 190, 255) else color or WHITE)
 end
 
 local function setBurning(state, burning)
@@ -1167,16 +1212,46 @@ end
 -- objetivo mientras levanta el arma (con una pequeña predicción de hacia dónde va) y,
 -- durante los fotogramas en que baja el arma, comprueba en cada frame si el objetivo está
 -- dentro del golpe. Daña una sola vez y nunca a través de paredes ni por detrás.
-local function startAttack(state, target, now, params)
+-- Qué ataque toca (monstruos con varios ataques, como el Goblin Guerrero): el fuerte cada
+-- pocos ataques y siempre justo después de cubrirse con el escudo; si no, el normal
+local function chooseAttack(state)
+	local attacks = state.Def.Attacks
+	if not attacks then
+		return nil
+	end
+	state.AttackCount += 1
+	for name, move in attacks do
+		if move.Every and (state.CounterReady or state.AttackCount % move.Every == 0) then
+			state.CounterReady = false
+			state.AttackCount = 0
+			return name
+		end
+	end
+	for name, move in attacks do
+		if not move.Every then
+			return name
+		end
+	end
+	return nil
+end
+
+local function startAttack(state, target, now, params, moveName)
 	local def, humanoid = state.Def, state.Humanoid
+	local move = moveName and def.Attacks and def.Attacks[moveName]
 	state.LastAttack = now
-	local hitStart, hitEnd = attackWindow(def)
+	-- Golpes del ataque: { inicio, fin, multiplicador de daño }
+	local hits = if move then move.Hits else { { attackWindow(def) } }
+	local hitStart = hits[1][1]
+	local hitEnd = hits[#hits][2]
+	state.AttackCooldown = move and move.Cooldown or nil
 	state.AttackingUntil = now + hitEnd + 0.15
-	-- Los clientes ven este cambio y reproducen la animación de ataque
+	-- Los clientes ven este cambio y reproducen la animación de ataque (la del ataque elegido;
+	-- el fuerte se avisa en pantalla, ver client/MonsterAnimator)
+	state.Model:SetAttribute("AttackMove", moveName or "Attack")
 	state.Model:SetAttribute("AttackTick", (state.Model:GetAttribute("AttackTick") or 0) + 1)
 
 	local stepSpeed = Config.MonsterSetting(def, "AttackStepSpeed")
-	local hit = false
+	local done = {} -- [índice del golpe] = ya comprobado con éxito
 	local connection
 	connection = RunService.Heartbeat:Connect(function()
 		local elapsed = os.clock() - now
@@ -1191,7 +1266,14 @@ local function startAttack(state, target, now, params)
 			return
 		end
 
-		if elapsed < hitStart then
+		-- Entre golpes (doble tajo) también se va girando hacia el jugador
+		local swinging = false
+		for _, window in hits do
+			if elapsed >= window[1] and elapsed <= window[2] then
+				swinging = true
+			end
+		end
+		if elapsed < hitStart or (not swinging and elapsed < hitEnd) then
 			-- Preparando: se gira hacia donde va el jugador y, si se ha alejado un poco, da un
 			-- pasito hacia él (caminando, sin saltos)
 			local predicted = targetRoot.Position + flat(targetRoot.AssemblyLinearVelocity) * 0.15
@@ -1207,18 +1289,21 @@ local function startAttack(state, target, now, params)
 			humanoid.WalkSpeed = 0
 		end
 
-		if not hit and elapsed >= hitStart and elapsed <= hitEnd then
-			if
-				not Config.IsInSafeZone(targetRoot.Position)
-				and inAttackVolume(state, targetRoot)
-				and not wallBetween(root.Position, targetRoot.Position, params)
-			then
-				hit = true
-				if playerDamageHandler then
-					-- Combat aplica resistencias y el bloqueo (Guard)
-					playerDamageHandler(target, state.Stats.Damage, def.Magic == true)
-				else
-					target.Humanoid:TakeDamage(state.Stats.Damage)
+		for index, window in hits do
+			if not done[index] and elapsed >= window[1] and elapsed <= window[2] then
+				if
+					not Config.IsInSafeZone(targetRoot.Position)
+					and inAttackVolume(state, targetRoot)
+					and not wallBetween(root.Position, targetRoot.Position, params)
+				then
+					done[index] = true
+					local damage = state.Stats.Damage * (window[3] or 1)
+					if playerDamageHandler then
+						-- Combat aplica resistencias y el bloqueo (Guard), salvo si es imbloqueable
+						playerDamageHandler(target, damage, def.Magic == true, move and move.Unblockable == true)
+					else
+						target.Humanoid:TakeDamage(damage)
+					end
 				end
 			end
 		end
@@ -1251,9 +1336,10 @@ local function chase(state, target, now, params, slowMult)
 		faceTowards(state, targetRoot.Position)
 	end
 
-	local canAttack = now - state.LastAttack >= Config.MonsterSetting(def, "AttackCooldown")
+	local cooldown = state.AttackCooldown or Config.MonsterSetting(def, "AttackCooldown")
+	local canAttack = now - state.LastAttack >= cooldown
 	if canAttack and distance <= state.Reach and not wallBetween(root.Position, targetRoot.Position, params) then
-		startAttack(state, target, now, params)
+		startAttack(state, target, now, params, chooseAttack(state))
 		moving = false
 	end
 	return moving
@@ -1299,6 +1385,16 @@ local function updateMonster(state, now, params)
 	end
 	-- Atacando: el propio golpe controla el giro y los pasos (ver startAttack)
 	if state.AttackingUntil > now then
+		return
+	end
+	-- Cubriéndose con el escudo: quieto, mirando a su objetivo
+	if state.BlockingUntil > now then
+		humanoid.WalkSpeed = 0
+		humanoid:MoveTo(state.Root.Position)
+		local targetRoot = state.Target and aliveRoot(state.Target)
+		if targetRoot then
+			faceTowards(state, targetRoot.Position)
+		end
 		return
 	end
 	local def = state.Def

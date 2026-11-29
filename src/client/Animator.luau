@@ -73,7 +73,7 @@ local function setup(character)
 		return
 	end
 	if humanoid.RigType ~= Enum.HumanoidRigType.R15 then
-		warn("[Slime Rebirth] Animaciones: el personaje no es R15", character:GetFullName())
+		warn("[Slime Ascension] Animaciones: el personaje no es R15", character:GetFullName())
 		return
 	end
 
@@ -82,7 +82,7 @@ local function setup(character)
 		local part = character:WaitForChild(path[1], 5)
 		local motor = part and part:WaitForChild(path[2], 5)
 		if not motor then
-			warn("[Slime Rebirth] Animaciones: falta la articulación", path[2])
+			warn("[Slime Ascension] Animaciones: falta la articulación", path[2])
 			return
 		end
 		joints[short] = motor

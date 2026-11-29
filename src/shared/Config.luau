@@ -1,7 +1,7 @@
 -- Balance y contenido del juego. Cambia los números aquí para ajustar el juego.
 local Config = {}
 
-Config.GameName = "Slime Rebirth"
+Config.GameName = "Slime Ascension"
 
 --------------------------------------------------------------------------------
 -- Slots y spins
@@ -722,6 +722,71 @@ Config.Monsters = {
 		CorpseTime = 2.6, -- segundos que se queda el cuerpo para la animación de muerte
 		RespawnTime = 12, -- segundos desde que muere hasta que vuelve a aparecer en su sitio
 	},
+
+	-- Goblin Guerrero (Colinas de Piedra, nv. 5-9): espada corta y escudo redondo.
+	-- Menos vida y menos daño por golpe que el Gólem, pero más rápido y con tres acciones:
+	--   Tajo: golpe normal.
+	--   Doble tajo: el fuerte. La espada brilla en rojo antes (aviso) y NO se puede bloquear
+	--               con la guardia (F): hay que apartarse.
+	--   Escudo: si le pegan seguido, se cubre un momento; de frente le hacen mucho menos
+	--           daño (por la espalda o los lados, normal). Después contraataca con el doble tajo.
+	GoblinWarrior = {
+		DisplayName = "Goblin Guerrero",
+		Species = "Goblin",
+		Builder = "Mesh",
+		MeshModel = "GoblinWarrior", -- art/goblin_warrior (assets/models/GoblinWarrior.rbxm)
+		AnimSet = "GoblinWarrior",
+		FallbackBuilder = "GoblinTier1",
+		FallbackAnimSet = "Goblin",
+		Rig = "R15",
+		Health = 110,
+		Damage = 11,
+		XP = 60,
+		Gold = 2,
+		AbsorbStats = { Strength = 0.5, Defense = 0.5 },
+		Color = Color3.fromRGB(110, 150, 70),
+		EyeColor = Color3.fromRGB(30, 30, 25),
+		-- El modelo mide 5,5 studs; BaseScale lo deja así a nivel 5 (luego crece un 4% por nivel)
+		BaseScale = 0.86,
+		Size = Vector3.new(1.6, 2, 1), -- HumanoidRootPart (invisible)
+		HipHeight = 1.66, -- + la mitad del alto = altura de la cadera del modelo (2,66)
+		DetectionRange = 45,
+		ChaseRange = 80,
+		AggroMemory = 6,
+		LeashRange = 75,
+		WalkSpeed = 8,
+		ChaseSpeed = 13,
+		ReturnSpeed = 16,
+		TurnSpeed = 320,
+		AttackReach = 4.8,
+		AttackWidth = 5,
+		AttackStepSpeed = 4,
+		AttackCooldown = 1.4, -- (tajo; cada ataque tiene el suyo en Attacks)
+		AttackHitWindow = { 0.33, 0.5 },
+		-- Ataques. Hits = { inicio, fin, multiplicador de daño } en segundos de la animación
+		-- (coinciden con client/GoblinWarriorPoses.json). Cooldown = hasta el siguiente ataque.
+		Attacks = {
+			Slash = { Hits = { { 0.33, 0.5, 1 } }, Cooldown = 1.4 },
+			DoubleSlash = {
+				Hits = { { 0.62, 0.78, 0.8 }, { 0.94, 1.1, 0.8 } },
+				Cooldown = 2.2,
+				Warning = 0.6, -- segundos de aviso (la espada brilla) antes del primer corte
+				Unblockable = true,
+				Every = 3, -- uno de cada tres ataques (y siempre justo después de cubrirse)
+			},
+		},
+		Block = {
+			HitsToTrigger = 2, -- golpes recibidos...
+			Within = 2.5, -- ...en estos segundos
+			Duration = 1.6,
+			Cooldown = 7,
+			Reduction = 0.7, -- daño de frente -70%
+			FrontAngle = 65, -- grados a cada lado de donde mira
+		},
+		WanderRadius = 12,
+		CorpseTime = 2.6,
+		RespawnTime = 15,
+	},
 }
 
 -- Valores por defecto del comportamiento de los monstruos (cada monstruo puede cambiarlos
@@ -785,9 +850,10 @@ Config.Zones = {
 		Radius = 80,
 		Spawns = {
 			{ Monster = "Golem", Weight = 1, Levels = { 5, 9 } },
+			{ Monster = "GoblinWarrior", Weight = 2, Levels = { 5, 9 } },
 			-- { Monster = "Wolf", Weight = 1, Levels = { 5, 9 } },
 		},
-		MaxMonsters = 6,
+		MaxMonsters = 7,
 	},
 }
 
@@ -811,7 +877,7 @@ function Config.MonsterStats(monsterId, level)
 		Health = math.floor(def.Health * (1 + 0.3 * steps)),
 		Damage = math.floor(def.Damage * (1 + 0.15 * steps) + 0.5),
 		XP = math.floor(def.XP * (1 + 0.25 * steps)),
-		Scale = 1 + 0.04 * steps, -- un poco más grandes
+		Scale = (def.BaseScale or 1) * (1 + 0.04 * steps), -- un poco más grandes
 	}
 end
 
@@ -879,8 +945,9 @@ function Config.TotalStatPoints(level)
 	return (level - 1) * Config.PointsPerLevel
 end
 
--- Calcula los atributos finales de un slot
-function Config.ComputeStats(level, raceId, allocated, absorbed)
+-- Calcula los atributos finales de un slot. gearBonus (opcional) = atributos del equipo
+-- puesto (EquipmentCatalog.StatBonus): se suman al final, sin multiplicarse por despertares.
+function Config.ComputeStats(level, raceId, allocated, absorbed, gearBonus)
 	local race = Config.Races[raceId]
 	local awakening = Config.GetAwakening(level)
 	local tier = Config.GetAbsorbTier(level)
@@ -899,6 +966,10 @@ function Config.ComputeStats(level, raceId, allocated, absorbed)
 		end
 		if awakening then
 			value *= 1 + awakening.Bonus
+		end
+		value = math.floor(value)
+		if gearBonus and type(gearBonus[id]) == "number" then
+			value += gearBonus[id]
 		end
 		stats[id] = math.floor(value)
 	end

@@ -4,11 +4,17 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
+local TextService = game:GetService("TextService")
 local Workspace = game:GetService("Workspace")
 
+local CharacterCatalog = require(ReplicatedStorage.Shared.CharacterCatalog)
 local Config = require(ReplicatedStorage.Shared.Config)
+local EquipmentCatalog = require(ReplicatedStorage.Shared.EquipmentCatalog)
 local SlimeModel = require(ReplicatedStorage.Shared.SlimeModel)
 local ProfileService = require(ServerScriptService.ServerPackages.ProfileService)
+local CharacterAssets = require(script.Parent.CharacterAssets)
+local DataMigrations = require(script.Parent.DataMigrations)
+local EquipmentService = require(script.Parent.EquipmentService)
 local Remotes = require(script.Parent.Remotes)
 
 local PlayerData = {}
@@ -24,9 +30,16 @@ local function newSlot()
 		Absorbed = {}, -- [monsterId] = cantidad (solo Slime)
 		Inventory = {}, -- [itemId] = cantidad
 		StatPoints = {}, -- [statId] = puntos libres repartidos
-		Weapons = {}, -- [weaponId] = true (armas compradas)
+		Weapons = {}, -- [weaponId] = true (armas compradas; copia del equipo para compatibilidad)
 		SkillTries = {}, -- [skillId] = intentos fallidos de conseguir esa habilidad al absorber
-		-- Equipped = weaponId (arma equipada, o nil)
+		Created = false, -- true cuando el jugador ya ha creado el personaje de este slot
+		Gear = {}, -- [gearId] = pieza de equipo (ver shared/EquipmentCatalog.luau)
+		Equipment = {}, -- [huecoId] = gearId (lo que llevas puesto)
+		HiddenVisuals = {}, -- [huecoId] = true (pieza escondida: se ve sin ella, pero suma atributos)
+		NextGearId = 1,
+		-- Equipped = weaponId (espada del hueco MainHand; copia para Combat y el Animator)
+		-- Name = nombre del personaje (creador de personajes)
+		-- Appearance = { Hair, HairColor, Face, ... } (ver shared/CharacterCatalog.luau)
 	}
 end
 
@@ -43,7 +56,7 @@ local TEMPLATE = {
 	Settings = defaultSettings(),
 }
 
-local store = ProfileService.GetProfileStore("SlimeRebirth_v2", TEMPLATE)
+local store = ProfileService.GetProfileStore("SlimeRebirth_v2", TEMPLATE) -- clave interna antigua: NO cambiar (se perderían las partidas)
 local sessions = {} -- [Player] = { Profile = profile, SlotIndex = number?, Playing = boolean }
 local rng = Random.new()
 
@@ -104,6 +117,9 @@ local function summarize(profile, index)
 		Spins = slot.Spins,
 		Locked = not isUnlocked(profile, index),
 		RequiredLevel = Config.Slots[index].RequiredLevel,
+		Created = slot.Created == true,
+		Name = slot.Name,
+		Appearance = if slot.Created then CharacterCatalog.Sanitize(slot.Appearance) else nil,
 	}
 end
 
@@ -139,7 +155,8 @@ local function spentPoints(slot)
 end
 
 local function computeStats(slot)
-	return Config.ComputeStats(slot.Level, slot.Race, slot.StatPoints, slot.Absorbed)
+	-- El equipo suma atributos SOLO desde EquipmentCatalog (nunca desde el aspecto ni los tintes)
+	return Config.ComputeStats(slot.Level, slot.Race, slot.StatPoints, slot.Absorbed, EquipmentCatalog.StatBonus(slot))
 end
 
 -- Atributos actuales del jugador (Fuerza, Vitalidad...) mientras juega
@@ -199,6 +216,28 @@ local function updateAttributes(player, slot)
 	player:SetAttribute("Weapons", table.concat(weapons, ","))
 	player:SetAttribute("Equipped", slot.Equipped or "")
 	player:SetAttribute("AttackCooldown", Config.AttackCooldown(slot.Equipped))
+
+	-- Equipo modular (texto, porque los atributos no admiten tablas):
+	--   Gear = "g1:IronSword,g2:SteelSword" · EquipmentSlots = "MainHand=g1" · HiddenVisuals = "Head,Cape"
+	local gearList, equippedList, hiddenList = {}, {}, {}
+	for gearId, piece in slot.Gear or {} do
+		if type(piece) == "table" and type(piece.Item) == "string" then
+			table.insert(gearList, gearId .. ":" .. piece.Item)
+		end
+	end
+	for _, equipSlot in EquipmentCatalog.Slots do
+		local gearId = slot.Equipment and slot.Equipment[equipSlot.Id]
+		if gearId then
+			table.insert(equippedList, equipSlot.Id .. "=" .. gearId)
+		end
+		if slot.HiddenVisuals and slot.HiddenVisuals[equipSlot.Id] then
+			table.insert(hiddenList, equipSlot.Id)
+		end
+	end
+	table.sort(gearList)
+	player:SetAttribute("Gear", table.concat(gearList, ","))
+	player:SetAttribute("EquipmentSlots", table.concat(equippedList, ","))
+	player:SetAttribute("HiddenVisuals", table.concat(hiddenList, ","))
 
 	-- Misión activa (el HUD muestra el progreso arriba a la izquierda)
 	local quest = slot.Quest and Config.GetQuest(slot.Quest.Id)
@@ -627,27 +666,49 @@ local function attachWeapon(character, weaponId)
 	model.Parent = character
 end
 
+-- Pone (o quita) el modelo 3D de un hueco de equipo en el personaje que está jugando.
+-- Solo aspecto: respeta las piezas escondidas (HiddenVisuals) y no toca atributos.
+local function equipmentVisualOn(character, slot, slotId)
+	if not character or Config.Races[slot.Race].CanAbsorb then
+		return
+	end
+	if slotId == "MainHand" then
+		local hidden = slot.HiddenVisuals and slot.HiddenVisuals.MainHand
+		attachWeapon(character, if hidden then nil else slot.Equipped)
+	end
+	-- Resto de huecos: sus modelos llegarán en las siguientes fases (shared/EquipmentVisuals)
+end
+
+local function refreshEquipmentVisual(player, slot, slotId)
+	equipmentVisualOn(player.Character, slot, slotId)
+end
+
 -- Crea el personaje SIEMPRE en R15 (tiene codos y rodillas, necesarios para animaciones
--- naturales) a partir del avatar del jugador, sin depender de la configuración de Studio
--- y sin el script "Animate" de Roblox: las animaciones las hace client/Animator.luau.
+-- naturales) con el aspecto del creador de personajes (el mismo cuerpo y la misma función
+-- que la vista previa del menú: server/CharacterAssets + shared/CharacterAppearance),
+-- sin el script "Animate" de Roblox: las animaciones las hace client/Animator.luau.
 local function loadCharacter(player)
-	if not PlayerData.Get(player) then
+	local slot = PlayerData.Get(player)
+	if not slot then
 		return
 	end
 
-	local description = nil
-	if player.UserId > 0 then
-		local ok, result = pcall(function()
-			return Players:GetHumanoidDescriptionFromUserId(player.UserId)
-		end)
-		if ok then
-			description = result
-		end
-	end
-	description = description or Instance.new("HumanoidDescription")
-
+	CharacterAssets.WaitUntilReady(20)
 	local ok, rig = pcall(function()
-		return Players:CreateHumanoidModelFromDescription(description, Enum.HumanoidRigType.R15)
+		-- Montaje en orden: complexión -> altura x escala de raza -> aspecto ajustado al cuerpo.
+		-- (El Slime no usa el cuerpo humano: se queda a escala 1, como siempre.)
+		local race = Config.Races[slot.Race]
+		local built = CharacterAssets.BuildCharacter(
+			slot.Appearance,
+			if race then race.BodyScale else 1,
+			if race and race.CanAbsorb then 1 else nil
+		)
+		if built then
+			return built
+		end
+		-- Plan B (no debería pasar): cuerpo R15 vacío de Roblox
+		warn("[Slime Ascension] Los cuerpos del creador no están listos: se usa un cuerpo vacío")
+		return Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
 	end)
 	if not PlayerData.Get(player) then
 		if ok and rig then
@@ -656,7 +717,7 @@ local function loadCharacter(player)
 		return -- volvió al menú mientras cargaba
 	end
 	if not ok or not rig then
-		warn("[Slime Rebirth] No se pudo crear el personaje R15, se usa el normal:", rig)
+		warn("[Slime Ascension] No se pudo crear el personaje R15, se usa el normal:", rig)
 		player:LoadCharacter()
 		return
 	end
@@ -668,7 +729,7 @@ local function loadCharacter(player)
 	rig.Name = player.Name
 	local humanoid = rig:FindFirstChildOfClass("Humanoid")
 	if humanoid then
-		humanoid.DisplayName = player.DisplayName
+		humanoid.DisplayName = slot.Name or player.DisplayName
 		-- Sin la "explosión" de Roblox al morir: el cuerpo se queda entero para la animación
 		humanoid.BreakJointsOnDeath = false
 	end
@@ -724,7 +785,7 @@ local function onCharacterAdded(player, character)
 		return
 	end
 	if humanoid.RigType ~= Enum.HumanoidRigType.R15 then
-		warn("[Slime Rebirth] El personaje no es R15: las animaciones no funcionarán bien")
+		warn("[Slime Ascension] El personaje no es R15: las animaciones no funcionarán bien")
 	end
 	humanoid.BreakJointsOnDeath = false
 	-- Esperar a que esté en el mundo (por si se asignó antes de meterlo)
@@ -745,9 +806,7 @@ local function onCharacterAdded(player, character)
 			animate:Destroy()
 		end
 
-		if race.BodyScale ~= 1 then
-			character:ScaleTo(race.BodyScale)
-		end
+		-- (La altura y la escala de la raza ya vienen aplicadas desde el montaje: loadCharacter)
 
 		local head = character:FindFirstChild("Head")
 		local s = character:GetScale()
@@ -765,8 +824,9 @@ local function onCharacterAdded(player, character)
 		if race.Element then
 			addSummonedLook(character, race)
 		end
-		if slot.Equipped then
-			attachWeapon(character, slot.Equipped)
+		-- Equipo visible (de momento, la espada)
+		for _, equipSlot in EquipmentCatalog.Slots do
+			equipmentVisualOn(character, slot, equipSlot.Id)
 		end
 	end
 
@@ -812,6 +872,91 @@ function PlayerData.SelectSlot(player, index)
 	return { Ok = true, Slot = summarize(session.Profile, index) }
 end
 
+-- Filtro de texto de Roblox para el nombre (obligatorio para lo que ven otros jugadores)
+local function filterName(player, name)
+	local ok, result = pcall(function()
+		local filtered = TextService:FilterStringAsync(name, player.UserId, Enum.TextFilterContext.PublicChat)
+		return filtered:GetNonChatStringForBroadcastAsync()
+	end)
+	if not ok then
+		return nil, "No se pudo comprobar el nombre. Inténtalo de nuevo."
+	end
+	if result ~= name then
+		return nil, "Ese nombre no está permitido"
+	end
+	return name
+end
+
+local lastCreatorRequest = {} -- [Player] = tiempo (evita peticiones repetidas)
+local function creatorCooldown(player)
+	local now = os.clock()
+	if now - (lastCreatorRequest[player] or 0) < 0.75 then
+		return true
+	end
+	lastCreatorRequest[player] = now
+	return false
+end
+Players.PlayerRemoving:Connect(function(player)
+	lastCreatorRequest[player] = nil
+end)
+
+-- Crear el personaje de un slot vacío (creador de personajes)
+function PlayerData.CreateCharacter(player, index, raceId, appearance, name)
+	local session = sessions[player]
+	if not session or session.Playing or not isValidIndex(index) then
+		return fail("No se puede crear el personaje ahora")
+	end
+	if creatorCooldown(player) then
+		return fail("Espera un momento")
+	end
+	if not isUnlocked(session.Profile, index) then
+		return fail("Slot bloqueado: requiere nivel " .. Config.Slots[index].RequiredLevel)
+	end
+	local slot = session.Profile.Data.Slots[index]
+	if slot.Created then
+		return fail("Este slot ya tiene un personaje")
+	end
+	if type(raceId) ~= "string" or not Config.Races[raceId] or not CharacterCatalog.IsRaceCreatable(raceId) then
+		return fail("Esa raza aún no está disponible")
+	end
+	local cleanName, problem = CharacterCatalog.CheckName(name)
+	if not cleanName then
+		return fail(problem)
+	end
+	cleanName, problem = filterName(player, cleanName)
+	if not cleanName then
+		return fail(problem)
+	end
+	-- (el jugador puede haber salido o cambiado de slot mientras se filtraba el nombre)
+	if sessions[player] ~= session or session.Playing or slot.Created then
+		return fail("No se puede crear el personaje ahora")
+	end
+
+	slot.Race = raceId
+	slot.Name = cleanName
+	slot.Appearance = CharacterCatalog.Sanitize(appearance)
+	slot.Created = true
+	session.SlotIndex = index
+	return { Ok = true, Slot = summarize(session.Profile, index) }
+end
+
+-- Cambiar el aspecto de un personaje ya creado (solo lo visual: no toca el progreso)
+function PlayerData.SaveAppearance(player, index, appearance)
+	local session = sessions[player]
+	if not session or session.Playing or not isValidIndex(index) then
+		return fail("No se puede guardar ahora")
+	end
+	if creatorCooldown(player) then
+		return fail("Espera un momento")
+	end
+	local slot = session.Profile.Data.Slots[index]
+	if not slot.Created or not isUnlocked(session.Profile, index) then
+		return fail("Este slot no tiene personaje")
+	end
+	slot.Appearance = CharacterCatalog.Sanitize(appearance)
+	return { Ok = true, Slot = summarize(session.Profile, index) }
+end
+
 function PlayerData.Spin(player)
 	local session = sessions[player]
 	if not session or session.Playing or not session.SlotIndex then
@@ -849,6 +994,16 @@ function PlayerData.Play(player)
 	local session = sessions[player]
 	if not session or session.Playing or not session.SlotIndex then
 		return fail("Primero elige un slot")
+	end
+	local chosen = session.Profile.Data.Slots[session.SlotIndex]
+	if not chosen.Created then
+		return fail("Primero crea tu personaje")
+	end
+	if not isUnlocked(session.Profile, session.SlotIndex) then
+		return fail("Slot bloqueado")
+	end
+	if type(chosen.Appearance) ~= "table" then
+		chosen.Appearance = CharacterCatalog.Sanitize(nil)
 	end
 	session.Playing = true
 
@@ -1220,37 +1375,92 @@ function PlayerData.BuyWeapon(player, weaponId)
 		return fail("No tienes suficiente oro (" .. weapon.Price .. ")")
 	end
 
-	slot.Gold -= weapon.Price
-	slot.Weapons[weaponId] = true
-	slot.Equipped = weaponId
-	if player.Character then
-		attachWeapon(player.Character, weaponId)
+	-- La espada es una pieza de equipo (hueco MainHand); Weapons/Equipped se actualizan solos
+	local gearId = EquipmentService.AddGear(slot, weaponId, "Blacksmith")
+	local equipped, problem = EquipmentService.Equip(slot, gearId, slot.Race, slot.Level)
+	if not equipped then
+		-- (no debería pasar: ya se comprobó la raza) se devuelve el oro y se quita la pieza
+		slot.Gear[gearId] = nil
+		EquipmentService.SyncLegacy(slot)
+		return fail(problem)
 	end
+	slot.Gold -= weapon.Price
+	refreshEquipmentVisual(player, slot, "MainHand")
 	updateAttributes(player, slot)
 	notify(player, "¡Compraste y equipaste " .. weapon.Name .. "!", Config.Rarities[weapon.Rarity].Color)
 	return { Ok = true }
 end
 
--- Equipar un arma que ya tienes ("" para quitártela)
+-- Después de cambiar el equipo: atributos (sin curar), datos para el HUD y modelo 3D
+local function afterEquipmentChange(player, slot, slotId)
+	refreshEquipmentVisual(player, slot, slotId)
+	updateAttributes(player, slot)
+	applyStats(player, slot, false)
+end
+
+-- Equipar un arma que ya tienes ("" para quitártela). Lo usa la ventana del personaje.
 function PlayerData.Equip(player, weaponId)
 	local slot = PlayerData.Get(player)
 	if not slot then
 		return fail("Entra al juego primero")
 	end
+	local ok, result
 	if weaponId == "" then
-		slot.Equipped = nil
+		ok, result = EquipmentService.Unequip(slot, "MainHand")
 	else
-		if type(weaponId) ~= "string" or not slot.Weapons[weaponId] then
+		local gearId = type(weaponId) == "string" and EquipmentService.FindGearByItem(slot, weaponId)
+		if not gearId or not EquipmentCatalog.GetItem(weaponId) or not EquipmentCatalog.GetItem(weaponId).WeaponId then
 			return fail("No tienes esa arma")
 		end
-		if Config.Races[slot.Race].CanAbsorb then
-			return fail("El Slime aún no tiene forma humana para usar espadas")
-		end
-		slot.Equipped = weaponId
+		ok, result = EquipmentService.Equip(slot, gearId, slot.Race, slot.Level)
 	end
-	if player.Character then
-		attachWeapon(player.Character, slot.Equipped)
+	if not ok then
+		return fail(result)
 	end
+	afterEquipmentChange(player, slot, "MainHand")
+	return { Ok = true }
+end
+
+-- Equipo modular: equipar una pieza por su gearId
+function PlayerData.EquipItem(player, gearId)
+	local slot = PlayerData.Get(player)
+	if not slot then
+		return fail("Entra al juego primero")
+	end
+	local ok, result = EquipmentService.Equip(slot, gearId, slot.Race, slot.Level)
+	if not ok then
+		return fail(result)
+	end
+	afterEquipmentChange(player, slot, result)
+	return { Ok = true, Slot = result }
+end
+
+-- Equipo modular: quitar lo que haya en un hueco
+function PlayerData.UnequipSlot(player, slotId)
+	local slot = PlayerData.Get(player)
+	if not slot then
+		return fail("Entra al juego primero")
+	end
+	local ok, result = EquipmentService.Unequip(slot, slotId)
+	if not ok then
+		return fail(result)
+	end
+	afterEquipmentChange(player, slot, slotId)
+	return { Ok = true }
+end
+
+-- Esconder o mostrar el modelo de un hueco. Solo cambia el aspecto: los atributos no se
+-- recalculan porque no dependen de esto.
+function PlayerData.SetVisualHidden(player, slotId, hidden)
+	local slot = PlayerData.Get(player)
+	if not slot then
+		return fail("Entra al juego primero")
+	end
+	local ok, result = EquipmentService.SetHidden(slot, slotId, hidden)
+	if not ok then
+		return fail(result)
+	end
+	refreshEquipmentVisual(player, slot, slotId)
 	updateAttributes(player, slot)
 	return { Ok = true }
 end
@@ -1359,6 +1569,13 @@ local function onPlayerAdded(player)
 
 	profile:AddUserId(player.UserId)
 	profile:Reconcile()
+	-- Migraciones (con copia de seguridad, sobre una copia y comprobadas; ver DataMigrations)
+	local migrated, migrationResult = DataMigrations.Run(profile.Data)
+	if not migrated then
+		warn("[Slime Ascension] No se migraron los datos de", player.Name, "-", migrationResult)
+	elseif #migrationResult > 0 then
+		print("[Slime Ascension] Datos de", player.Name, "migrados:", table.concat(migrationResult, " / "))
+	end
 	profile:ListenToRelease(function()
 		sessions[player] = nil
 		player:Kick("Tus datos se cargaron en otro servidor. Vuelve a entrar.")
