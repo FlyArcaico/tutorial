@@ -898,7 +898,13 @@ end
 --------------------------------------------------------------------------------
 
 Config.Stats = {
-	{ Id = "Strength", Name = "Fuerza", Icon = "💪", Description = "Daño de tus golpes y del Puño de roca" },
+	{
+		Id = "Strength",
+		Name = "Fuerza",
+		Icon = "💪",
+		Description = "Daño de tus golpes sin arma y del Puño de roca",
+	},
+	{ Id = "Sword", Name = "Espada", Icon = "⚔️", Description = "Daño de tus golpes con espada" },
 	{ Id = "Vitality", Name = "Vitalidad", Icon = "❤️", Description = "Vida máxima" },
 	{ Id = "Defense", Name = "Defensa", Icon = "🛡️", Description = "Reduce el daño físico recibido" },
 	{ Id = "Agility", Name = "Agilidad", Icon = "💨", Description = "Velocidad y stamina" },
@@ -910,15 +916,16 @@ Config.BaseStat = 5 -- todos los atributos empiezan en 5 a nivel 1
 Config.PointsPerLevel = 2 -- puntos libres por cada nivel
 Config.AbsorbStatCap = 40 -- el Slime gana atributos de los primeros 40 de cada tipo absorbidos
 
--- Crecimiento automático por nivel de cada raza
+-- Crecimiento automático por nivel de cada raza (Espada crece igual que Fuerza en cada raza:
+-- así el daño con espada de un personaje sin puntos repartidos es el mismo que antes)
 local RACE_GROWTH = {
-	Ogre = { Strength = 3, Vitality = 3, Defense = 2, Agility = 1, Magic = 0, Spirit = 1 },
-	Elf = { Strength = 1, Vitality = 1, Defense = 1, Agility = 3, Magic = 2, Spirit = 2 },
-	MajorElf = { Strength = 1, Vitality = 1, Defense = 1, Agility = 3, Magic = 3, Spirit = 2 },
-	Summoned = { Strength = 1, Vitality = 1, Defense = 1, Agility = 1, Magic = 4, Spirit = 2 },
+	Ogre = { Strength = 3, Sword = 3, Vitality = 3, Defense = 2, Agility = 1, Magic = 0, Spirit = 1 },
+	Elf = { Strength = 1, Sword = 1, Vitality = 1, Defense = 1, Agility = 3, Magic = 2, Spirit = 2 },
+	MajorElf = { Strength = 1, Sword = 1, Vitality = 1, Defense = 1, Agility = 3, Magic = 3, Spirit = 2 },
+	Summoned = { Strength = 1, Sword = 1, Vitality = 1, Defense = 1, Agility = 1, Magic = 4, Spirit = 2 },
 	-- El Slime crece poco por nivel: su fuerza viene de lo que absorbe
-	Slime = { Strength = 1, Vitality = 2, Defense = 2, Agility = 1, Magic = 2, Spirit = 2 },
-	Human = { Strength = 2, Vitality = 2, Defense = 2, Agility = 2, Magic = 1, Spirit = 1 },
+	Slime = { Strength = 1, Sword = 1, Vitality = 2, Defense = 2, Agility = 1, Magic = 2, Spirit = 2 },
+	Human = { Strength = 2, Sword = 2, Vitality = 2, Defense = 2, Agility = 2, Magic = 1, Spirit = 1 },
 }
 for raceId, race in Config.Races do
 	race.Growth = RACE_GROWTH[raceId] or RACE_GROWTH[race.VariantOf or ""] or RACE_GROWTH.Human
@@ -1023,12 +1030,14 @@ function Config.MaxStamina(stats, raceId)
 	return math.floor(Config.Races[raceId].Stamina.Max + (stats.Agility - Config.BaseStat))
 end
 
--- Fuerza 5 = 10 de daño; cada punto +2
+-- Fuerza (sin arma) o Espada (con espada) 5 = 10 de daño; cada punto +2
 function Config.AttackDamage(stats, raceId, level, skills, weaponId)
 	local race = Config.Races[raceId]
 	local weapon = weaponId and not race.CanAbsorb and Config.Weapons[weaponId]
 	local weaponDamage = if weapon then weapon.Damage else 0
-	local damage = (stats.Strength * 2 + Config.GetBody(raceId, level).DamageBonus + weaponDamage) * race.DamageMult
+	-- con espada cuenta Espada (como Melee / Sword en otros juegos); sin arma, Fuerza
+	local power = if weapon then (stats.Sword or stats.Strength) else stats.Strength
+	local damage = (power * 2 + Config.GetBody(raceId, level).DamageBonus + weaponDamage) * race.DamageMult
 	if race.CanAbsorb and skills and skills.WolfFang then
 		damage *= 1 + Config.Skills.WolfFang.DamageBonus
 	end

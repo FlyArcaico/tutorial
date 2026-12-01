@@ -14,10 +14,13 @@ local EquipmentService = require(script.Parent.EquipmentService)
 
 local DataMigrations = {}
 
-DataMigrations.CurrentVersion = 2
+DataMigrations.CurrentVersion = 3
 -- Versiones:
 --   1 (o sin DataVersion): slots con Weapons/Equipped (espadas) y Appearance del creador
 --   2: equipo modular (Gear, Equipment, HiddenVisuals, NextGearId); espadas = piezas MainHand
+--   3: nuevo atributo Espada (el daño con espada deja de depender de Fuerza): se devuelven
+--      UNA vez los puntos libres repartidos para que cada jugador los vuelva a repartir.
+--      Es lo único que esta migración puede cambiar de StatPoints, y nunca resta puntos.
 
 local function deepCopy(value)
 	if type(value) ~= "table" then
@@ -72,6 +75,24 @@ local function migrate(data, report)
 		end
 	end
 
+	-- v3: copia de seguridad y devolución de los puntos repartidos (solo una vez)
+	if version < 3 then
+		data.Backups = if type(data.Backups) == "table" then data.Backups else {}
+		if data.Backups.BeforeSwordStat == nil then
+			data.Backups.BeforeSwordStat = { FromVersion = version, Time = os.time(), Slots = deepCopy(data.Slots) }
+			table.insert(report, "Copia de seguridad BeforeSwordStat")
+		end
+		for index, slot in data.Slots do
+			if type(slot) == "table" and type(slot.StatPoints) == "table" and next(slot.StatPoints) ~= nil then
+				slot.StatPoints = {}
+				table.insert(
+					report,
+					"Slot " .. tostring(index) .. ": puntos de atributo devueltos (nuevo atributo Espada)"
+				)
+			end
+		end
+	end
+
 	-- Pasos seguros en cada carga (no hacen nada si ya están hechos)
 	for index, slot in data.Slots do
 		if type(slot) == "table" then
@@ -117,8 +138,12 @@ local function verify(before, after)
 	for index, old in before.Slots do
 		local new = after.Slots[index]
 		if type(old) == "table" then
+			-- v3 puede devolver los puntos repartidos (StatPoints vacío): nada más
+			local refundOk = (tonumber(before.DataVersion) or 1) < 3
+				and type(new.StatPoints) == "table"
+				and next(new.StatPoints) == nil
 			for _, key in PROTECTED do
-				if not sameTable(old[key], new[key]) then
+				if not (key == "StatPoints" and refundOk) and not sameTable(old[key], new[key]) then
 					return "Slot " .. index .. ": cambió " .. key
 				end
 			end

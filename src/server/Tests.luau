@@ -42,6 +42,22 @@ function Tests.Run(modules)
 			end
 		end
 	end
+	-- Espada: crece como Fuerza; con espada cuenta Espada y sin arma, Fuerza
+	do
+		local base = Config.ComputeStats(10, "Human", {}, {})
+		local swordBuild = Config.ComputeStats(10, "Human", { Sword = 6 }, {})
+		check(base.Sword == base.Strength, "Espada: no crece igual que Fuerza")
+		check(
+			Config.AttackDamage(swordBuild, "Human", 10, {}, "IronSword")
+				> Config.AttackDamage(base, "Human", 10, {}, "IronSword"),
+			"Espada: los puntos en Espada no suben el daño con espada"
+		)
+		check(
+			Config.AttackDamage(swordBuild, "Human", 10, {}, nil) == Config.AttackDamage(base, "Human", 10, {}, nil),
+			"Espada: cambió el daño sin arma"
+		)
+	end
+
 	for _, raceId in Config.DisplayOrder do
 		check(Config.Races[raceId] ~= nil, "DisplayOrder: raza desconocida " .. raceId)
 	end
@@ -243,6 +259,12 @@ function Tests.Run(modules)
 			check(s3.Name == "Prueba" and s3.Appearance.Hair == "Spiky", "Migración: cambió un personaje creado")
 			check(s3.Skills.Dash and s3.Absorbed.Wolf == 3, "Migración: cambió el progreso del Slime")
 			check(deepEqual(data.Settings, original.Settings), "Migración: cambiaron los ajustes")
+			check(next(s1.StatPoints) == nil, "Migración v3: no devolvió los puntos repartidos")
+			local swordBackup = data.Backups and data.Backups.BeforeSwordStat
+			check(
+				swordBackup ~= nil and deepEqual(swordBackup.Slots[1].StatPoints, { Strength = 4 }),
+				"Migración v3: copia de seguridad sin los puntos"
+			)
 
 			-- Segunda (y tercera) vez: no cambia nada
 			local snapshot = copy(data)
