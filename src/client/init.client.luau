@@ -7,11 +7,16 @@ local Animator = require(script.Animator)
 local CharacterMenu = require(script.CharacterMenu)
 local Dialog = require(script.Dialog)
 local Hud = require(script.Hud)
+local Intro = require(script.Intro)
 local Menu = require(script.Menu)
 local MonsterAnimator = require(script.MonsterAnimator)
 local ShopWindow = require(script.ShopWindow)
 local SlimeAnimator = require(script.SlimeAnimator)
 local TargetLock = require(script.TargetLock)
+
+-- Telón del arranque: tapa el menú (debajo de la pantalla de carga) hasta saber si este
+-- jugador va al menú normal o a la Parte A de la cinemática (client/Intro)
+Intro.ShowCurtain()
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local returnToMenuRemote = remotes:WaitForChild("ReturnToMenu")
@@ -92,10 +97,15 @@ absorbSequenceRemote.OnClientEvent:Connect(function(character, orb, success, tim
 	end)
 end)
 
-Menu.Init(function()
+Menu.Init(function(result)
+	-- Personaje recién creado: Parte B de la cinemática (devuelve la cámara y los controles)
+	Intro.AwakenIfNeeded(result)
 	Hud.Show()
 	CharacterMenu.SetAllowed(true)
-end)
+end, {
+	BeforeCreate = Intro.RebirthIfNeeded, -- vida nueva: Parte A antes del creador
+	OnReady = Intro.HideCurtain, -- el menú ya decidió adónde ir: fuera el telón
+})
 
 Hud.Init(function()
 	returnToMenuRemote:FireServer()
@@ -109,6 +119,12 @@ end)
 -- La cámara sigue al personaje cuando aparece
 player.CharacterAdded:Connect(function(character)
 	local humanoid = character:WaitForChild("Humanoid")
+	if Intro.IsPlaying() or Menu.IsOpen() then
+		-- La cinemática se queda la cámara y la entrega ella misma al terminar. Si el menú
+		-- sigue abierto (el personaje llegó antes que la respuesta de "Play"), la cámara del
+		-- menú no se toca: Menu.Close asigna el personaje justo después.
+		return
+	end
 	local camera = Workspace.CurrentCamera
 	camera.CameraType = Enum.CameraType.Custom
 	camera.CameraSubject = humanoid

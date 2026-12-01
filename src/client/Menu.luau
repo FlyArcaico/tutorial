@@ -36,6 +36,10 @@ local create = Widgets.create
 local Menu = {}
 
 local onPlay = nil -- se llama al entrar al mundo
+-- Ganchos opcionales (los pone client/init.client.luau, ver Menu.Init):
+--   BeforeCreate(summary, prepare): Parte A de la cinemática antes del creador
+--   OnReady(): el menú ya decidió adónde ir (se quita el telón del arranque)
+local hooks = {}
 local summaries = {} -- [index] = resumen del slot (viene del servidor)
 local selected = nil -- slot elegido
 local mode = "select" -- "select" | "create" | "edit"
@@ -526,17 +530,7 @@ local function selectSlot(index)
 	showSelected()
 end
 
-local function startCreator(editMode)
-	local summary = selected and summaries[selected]
-	if busy or not summary or summary.Locked then
-		return
-	end
-	if editMode and not summary.Created then
-		return
-	end
-	if not editMode and summary.Created then
-		return
-	end
+local function openCreator(summary, editMode)
 	draft = CharacterCatalog.Sanitize(if editMode then summary.Appearance else CharacterCatalog.Default)
 	customizePanel:SetAppearance(draft)
 	customizePanel:SelectTab("Hair")
@@ -555,6 +549,42 @@ local function startCreator(editMode)
 			end
 		end)
 	end
+end
+
+local function startCreator(editMode)
+	local summary = selected and summaries[selected]
+	if busy or not summary or summary.Locked then
+		return
+	end
+	if editMode and not summary.Created then
+		return
+	end
+	if not editMode and summary.Created then
+		return
+	end
+	-- Vida nueva: primero la Parte A de la cinemática (client/Intro). El menú se esconde y el
+	-- creador se prepara DEBAJO de su pantalla oscura, justo antes de devolver la imagen.
+	if not editMode and summary.Rebirth and hooks.BeforeCreate then
+		busy = true
+		gui.Enabled = false
+		local opened = false
+		local function prepare()
+			if opened then
+				return
+			end
+			opened = true
+			gui.Enabled = true
+			openCreator(summary, false)
+		end
+		local ok, problem = pcall(hooks.BeforeCreate, summary, prepare)
+		if not ok then
+			warn("[Menú] Error en la cinemática antes del creador:", problem)
+		end
+		prepare() -- (por si la cinemática falló antes de prepararlo: nunca se queda escondido)
+		busy = false
+		return
+	end
+	openCreator(summary, editMode)
 end
 
 local function cancelCreator()
@@ -623,7 +653,7 @@ local function play()
 	if ok and result and result.Ok then
 		Menu.Close()
 		if onPlay then
-			onPlay()
+			onPlay(result) -- (result.Awakening: personaje recién creado -> Parte B de la cinemática)
 		end
 	else
 		toast(if ok and result then result.Message else "Error al entrar")
@@ -712,6 +742,9 @@ local function loadSlots()
 	local ok, data = pcall(getMenuRemote.InvokeServer, getMenuRemote)
 	if not ok or not data then
 		toast("No se pudieron cargar tus datos. Vuelve a entrar.")
+		if hooks.OnReady then
+			hooks.OnReady() -- (que el telón no tape el aviso)
+		end
 		return
 	end
 	summaries = {}
@@ -731,17 +764,41 @@ local function loadSlots()
 			break
 		end
 	end
+	-- Jugador sin ningún personaje: directo al creador, sin pasar por la selección de slots
+	-- (si a ese slot le toca, antes se ve la Parte A de la cinemática)
+	local hasCharacter = false
+	for _, summary in summaries do
+		if summary.Created then
+			hasCharacter = true
+		end
+	end
+	local chosen = selected and summaries[selected]
+	if not hasCharacter and chosen and not chosen.Created then
+		startCreator(false)
+	end
+	if hooks.OnReady then
+		hooks.OnReady()
+	end
 end
 
 --------------------------------------------------------------------------------
 -- API (la usa client/init.client.luau)
 --------------------------------------------------------------------------------
 
-function Menu.Init(onPlayCallback)
+-- onPlayCallback(result): al entrar al mundo. menuHooks (opcional): ver "hooks" arriba.
+function Menu.Init(onPlayCallback, menuHooks)
 	onPlay = onPlayCallback
+	hooks = menuHooks or {}
+end
+
+-- true mientras el menú está abierto (también durante la Parte A, con su interfaz escondida)
+local isOpen = false
+function Menu.IsOpen()
+	return isOpen
 end
 
 function Menu.Open()
+	isOpen = true
 	gui.Enabled = true
 	mode = "select"
 	draft = nil
@@ -759,6 +816,7 @@ function Menu.Open()
 end
 
 function Menu.Close()
+	isOpen = false
 	gui.Enabled = false
 	Preview.Enabled = false
 	Preview.Destroy()
@@ -766,6 +824,13 @@ function Menu.Close()
 	local camera = Workspace.CurrentCamera
 	camera.CameraType = Enum.CameraType.Custom
 	camera.FieldOfView = 70
+	-- Si el personaje llegó mientras el menú seguía abierto (antes que la respuesta de "Play"),
+	-- la cámara no lo siguió entonces (client/init.client.luau): se le asigna ahora
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		camera.CameraSubject = humanoid
+	end
 end
 
 return Menu
