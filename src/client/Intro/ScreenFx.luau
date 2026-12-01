@@ -117,11 +117,32 @@ function ScreenFx.Begin(onSkip)
 		ZIndex = 1,
 	}, gui)
 
+	-- Capa de color para fundidos dentro de la cinemática (blanco del nacimiento, niebla
+	-- aguamarina...). Va por encima de la imagen y por debajo de las bandas.
+	local overlay = create("Frame", {
+		Name = "Overlay",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 3,
+	}, gui)
+
+	-- Punto de luz dibujado sobre el fondo oscuro (A1: lo único que se ve en la oscuridad)
+	local point = create("ImageLabel", {
+		Name = "Point",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(0, 0),
+		BackgroundTransparency = 1,
+		ImageTransparency = 1,
+		ZIndex = 2,
+	}, gui)
+
 	local topBar = create("Frame", {
 		Name = "TopBar",
 		BackgroundColor3 = IntroConfig.Colors.Bars,
 		BorderSizePixel = 0,
-		ZIndex = 2,
+		ZIndex = 4,
 	}, gui)
 	local bottomBar = create("Frame", {
 		Name = "BottomBar",
@@ -129,7 +150,7 @@ function ScreenFx.Begin(onSkip)
 		Position = UDim2.fromScale(0, 1),
 		BackgroundColor3 = IntroConfig.Colors.Bars,
 		BorderSizePixel = 0,
-		ZIndex = 2,
+		ZIndex = 4,
 	}, gui)
 
 	-- Botón Saltar: grande (fácil de pulsar con el dedo), abajo a la derecha, encima de la banda
@@ -147,7 +168,7 @@ function ScreenFx.Begin(onSkip)
 		TextSize = 18,
 		Visible = false,
 		Active = false,
-		ZIndex = 3,
+		ZIndex = 5,
 	}, gui)
 	create("UICorner", { CornerRadius = UDim.new(0, 10) }, skip)
 	local stroke = create("UIStroke", {
@@ -195,6 +216,33 @@ function ScreenFx.Begin(onSkip)
 		fade(stroke, 0.4, { Transparency = 0.5 })
 	end
 
+	-- Fondo oscuro (0 = tapa todo, 1 = deja ver la escena 3D)
+	function screen:SetBackdrop(transparency)
+		if not ended then
+			backdrop.BackgroundTransparency = math.clamp(transparency, 0, 1)
+		end
+	end
+
+	-- Punto de luz sobre el fondo oscuro: imagen, posición en pantalla, tamaño (px), color, transparencia
+	function screen:SetPoint(image, position, size, color, transparency)
+		if ended then
+			return
+		end
+		point.Image = image
+		point.Position = UDim2.fromOffset(position.X, position.Y)
+		point.Size = UDim2.fromOffset(size, size)
+		point.ImageColor3 = color
+		point.ImageTransparency = math.clamp(transparency, 0, 1)
+	end
+
+	-- Capa de color (blanco del nacimiento, niebla...): transparency 1 = invisible
+	function screen:SetOverlay(color, transparency)
+		if not ended then
+			overlay.BackgroundColor3 = color
+			overlay.BackgroundTransparency = math.clamp(transparency, 0, 1)
+		end
+	end
+
 	-- Devuelve la imagen: fundido de todo y se borra (espera a que termine)
 	function screen:End(seconds)
 		if ended then
@@ -206,6 +254,8 @@ function ScreenFx.Begin(onSkip)
 		backdrop.Active = false
 		seconds = math.max(seconds or 0, 0)
 		fade(backdrop, seconds, { BackgroundTransparency = 1 })
+		fade(overlay, seconds, { BackgroundTransparency = 1 })
+		fade(point, seconds, { ImageTransparency = 1 })
 		fade(topBar, seconds, { BackgroundTransparency = 1 })
 		fade(bottomBar, seconds, { BackgroundTransparency = 1 })
 		fade(skip, math.min(seconds, 0.2), { TextTransparency = 1, BackgroundTransparency = 1 })

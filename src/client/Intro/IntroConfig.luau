@@ -3,9 +3,8 @@
 --   · Parte B "Awakening": al entrar al mundo por primera vez con un personaje recién creado.
 -- Quién debe verlas lo decide el servidor (server/IntroFlags.luau); aquí solo está el "cómo".
 --
--- FASE 2: todavía sin escenas ni efectos. Cada parte es una pantalla oscura con bandas de cine
--- y el botón Saltar, con una duración fija. En las fases 4 y 5 las duraciones saldrán de la
--- lista de planos de cada parte.
+-- Parte A: escenas completas (fase 4). Parte B: todavía pantalla oscura con bandas y Saltar
+-- (fase 5).
 local IntroConfig = {}
 
 --------------------------------------------------------------------------------
@@ -32,9 +31,11 @@ IntroConfig.LoadingScreenMaxWait = 35 -- espera máxima a que desaparezca la pan
 -- Partes
 --------------------------------------------------------------------------------
 
+-- La duración de la Parte A (~41 s) la marca su lista de planos: Intro/RebirthVoid.luau
+-- (A1-A5) e Intro/Rebirth.luau (A6).
 IntroConfig.Rebirth = {
-	Duration = 8, -- (fase 2) duración de la pantalla oscura
 	SkipAfter = 4, -- el botón Saltar aparece a los 4 s (evita saltarla sin querer)
+	SkipFlashSeconds = 0.45, -- al saltar: fundido al blanco del nacimiento y directos al creador
 	MaxSeconds = 90, -- vigilante: pase lo que pase, termina
 }
 
@@ -50,6 +51,12 @@ IntroConfig.SkipText = "Skip  ›"
 
 -- Studio: escribe en Output cada paso de las cinemáticas (inicio, salto, fin, errores)
 IntroConfig.DebugLog = true
+
+-- Solo en Studio, para revisar planos: FreezeRebirthAt = 29.5 congela la Parte A en ese
+-- segundo (Saltar sigue funcionando). nil = normal. En el juego publicado no hace nada.
+IntroConfig.Debug = {
+	FreezeRebirthAt = nil,
+}
 
 --------------------------------------------------------------------------------
 -- Sonido (client/Intro/Audio.luau) — SILENCIOSO hasta que pongáis los ids
@@ -75,7 +82,7 @@ IntroConfig.Audio = {
 
 	Cues = {
 		Rebirth = {
-			-- A1 · Silencio (0-4): silencio absoluto, un tono grave y un latido débil e irregular
+			-- A1 · Nada (0-4.5): silencio absoluto, un tono grave y un latido débil e irregular
 			{ Id = "DeepTone", Sound = "", Group = "Effects", At = 1.5, Volume = 0.6, FadeIn = 1 },
 			{
 				Id = "HeartbeatWeak",
@@ -88,12 +95,12 @@ IntroConfig.Audio = {
 				FadeIn = 1.5,
 				FadeOut = 2,
 			},
-			-- A2 · La deriva (4-12): pad de drone frío y amplio
+			-- A2 · El mar entre mundos (4.5-12): pad de drone frío y amplio
 			{
 				Id = "DronePad",
 				Sound = "",
 				Group = "Ambience",
-				At = 4,
+				At = 4.5,
 				Until = 31.5,
 				Volume = 0.55,
 				Loop = true,
@@ -130,10 +137,14 @@ IntroConfig.Audio = {
 			},
 			-- A5 · La ruptura (27-32): todo sube... y 0,5 s de silencio total (31,5-32)
 			{ Id = "Riser", Sound = "", Group = "Effects", At = 27, Until = 31.5, Volume = 0.7, FadeOut = 0.3 },
-			-- A6 · Dar forma (32-40): impacto suave, el motivo completo y un pad cálido
+			-- la onda recorre el mar y llega el amanecer aguamarina ("el mundo responde")
+			{ Id = "WorldAnswers", Sound = "", Group = "Effects", At = 30, Volume = 0.75 },
+			-- A6 · Dar forma (32-40.6): impacto suave, el motivo completo y un pad cálido
 			{ Id = "BreakthroughHit", Sound = "", Group = "Effects", At = 32, Volume = 0.8 },
 			{ Id = "MotifComplete", Sound = "", Group = "Music", At = 33, Volume = 0.7 },
 			{ Id = "WarmPad", Sound = "", Group = "Ambience", At = 33, Volume = 0.5, Loop = true, FadeIn = 2 },
+			-- la gota de luz toca la plataforma del creador y de ella se alza la silueta
+			{ Id = "LandingChime", Sound = "", Group = "Music", At = 35.5, Volume = 0.6 },
 		},
 
 		Awakening = {

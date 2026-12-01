@@ -9,7 +9,8 @@
 --     llama (client/init.client.luau) justo después.
 --   · Un vigilante termina cada parte aunque algo se quede colgado.
 --
--- FASE 2: todavía sin escenas ni efectos (pantalla oscura + bandas + Saltar).
+-- Parte A: escenas completas (Intro/Rebirth.luau). Parte B: todavía pantalla oscura +
+-- bandas + Saltar (sus escenas llegarán en la fase 5).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -19,6 +20,7 @@ local Workspace = game:GetService("Workspace")
 
 local IntroConfig = require(script.IntroConfig)
 local Audio = require(script.Audio)
+local Rebirth = require(script.Rebirth)
 local ScreenFx = require(script.ScreenFx)
 
 local player = Players.LocalPlayer
@@ -191,23 +193,31 @@ function Intro.RebirthIfNeeded(summary, prepare)
 		screen = ScreenFx.Begin(function()
 			skipped = true
 			log("Parte A: saltada a los", string.format("%.1f s", os.clock() - started))
+			if track then
+				track:Stop(IntroConfig.Audio.SkipFade) -- el sonido se va ya, con el fundido al blanco
+			end
 		end)
 		ScreenFx.HideCurtain(false) -- la pantalla de la cinemática ya tapa lo mismo
 		restoreCoreGui = hideCoreGui()
 		track = Audio.Start("Rebirth")
 		log("Parte A: inicio (slot " .. tostring(summary.Index) .. ")")
 
-		local function stop()
-			return skipped or os.clock() - started > settings.MaxSeconds
-		end
 		task.delay(settings.SkipAfter, function()
 			if playing == "Rebirth" and screen then
 				screen:ShowSkip()
 			end
 		end)
 
-		-- (fase 2: sin escenas todavía)
-		waitUnless(settings.Duration, stop)
+		-- A1-A6 (Intro/Rebirth.luau). Siempre termina llamando a runPrepare (abre el creador).
+		Rebirth.Play({
+			Screen = screen,
+			Prepare = runPrepare,
+			Skipped = function()
+				return skipped
+			end,
+			Log = log,
+			MaxSeconds = settings.MaxSeconds,
+		})
 	end)
 	if not ok then
 		warn("[Cinemática] Error en la Parte A:", problem)
