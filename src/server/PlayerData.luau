@@ -15,6 +15,7 @@ local ProfileService = require(ServerScriptService.ServerPackages.ProfileService
 local CharacterAssets = require(script.Parent.CharacterAssets)
 local DataMigrations = require(script.Parent.DataMigrations)
 local EquipmentService = require(script.Parent.EquipmentService)
+local IntroFlags = require(script.Parent.IntroFlags)
 local Remotes = require(script.Parent.Remotes)
 
 local PlayerData = {}
@@ -40,6 +41,8 @@ local function newSlot()
 		-- Equipped = weaponId (espada del hueco MainHand; copia para Combat y el Animator)
 		-- Name = nombre del personaje (creador de personajes)
 		-- Appearance = { Hair, HairColor, Face, ... } (ver shared/CharacterCatalog.luau)
+		-- RebirthDone / AwakeningPending = cinemáticas de renacimiento (ver server/IntroFlags.luau).
+		--   NO se añaden aquí a propósito: Reconcile() las escribiría en los perfiles existentes.
 	}
 end
 
@@ -55,6 +58,9 @@ local TEMPLATE = {
 	Slots = { newSlot(), newSlot(), newSlot() },
 	Settings = defaultSettings(),
 }
+
+-- Para la autocomprobación: un slot nuevo tal como lo crea la plantilla
+PlayerData.NewSlotForTest = newSlot
 
 local store = ProfileService.GetProfileStore("SlimeRebirth_v2", TEMPLATE) -- clave interna antigua: NO cambiar (se perderían las partidas)
 local sessions = {} -- [Player] = { Profile = profile, SlotIndex = number?, Playing = boolean }
@@ -109,13 +115,16 @@ end
 
 local function summarize(profile, index)
 	local slot = profile.Data.Slots[index]
+	local unlocked = isUnlocked(profile, index)
 	return {
 		Index = index,
 		Level = slot.Level,
 		Gold = slot.Gold,
 		Race = slot.Race,
 		Spins = slot.Spins,
-		Locked = not isUnlocked(profile, index),
+		Locked = not unlocked,
+		Rebirth = IntroFlags.NeedsRebirth(slot, unlocked), -- toca la Parte A antes del creador
+		Awakening = IntroFlags.NeedsAwakening(slot), -- toca la Parte B al entrar al mundo
 		RequiredLevel = Config.Slots[index].RequiredLevel,
 		Created = slot.Created == true,
 		Name = slot.Name,
@@ -936,6 +945,7 @@ function PlayerData.CreateCharacter(player, index, raceId, appearance, name)
 	slot.Name = cleanName
 	slot.Appearance = CharacterCatalog.Sanitize(appearance)
 	slot.Created = true
+	IntroFlags.MarkCreated(slot) -- vida nueva: su Parte B (despertar) queda pendiente
 	session.SlotIndex = index
 	return { Ok = true, Slot = summarize(session.Profile, index) }
 end
@@ -990,6 +1000,29 @@ function PlayerData.SetRace(player, raceId)
 	return { Ok = true, Race = slot.Race, Spins = slot.Spins }
 end
 
+-- Mensaje de bienvenida al entrar al mundo (tras "delay" segundos). No se envía si entretanto
+-- el jugador volvió al menú (PlayCount cambia) o salió del juego.
+local function sendWelcome(player, session, delay)
+	local playCount = session.PlayCount or 0
+	task.delay(delay, function()
+		if sessions[player] ~= session or not session.Playing or (session.PlayCount or 0) ~= playCount then
+			return
+		end
+		local slot = PlayerData.Get(player)
+		local race = slot and Config.Races[slot.Race]
+		if not race then
+			return
+		end
+		if race.CanAbsorb then
+			notify(player, "¡Renaciste como Slime! Derrota monstruos y pulsa F para absorberlos.", CYAN)
+		elseif #race.Abilities > 0 then
+			notify(player, "¡Has entrado como " .. race.Name .. "! Usa tus ataques especiales (E).", CYAN)
+		else
+			notify(player, "¡Has entrado como " .. race.Name .. "! Derrota monstruos para subir de nivel.", CYAN)
+		end
+	end)
+end
+
 function PlayerData.Play(player)
 	local session = sessions[player]
 	if not session or session.Playing or not session.SlotIndex then
@@ -1005,29 +1038,25 @@ function PlayerData.Play(player)
 	if type(chosen.Appearance) ~= "table" then
 		chosen.Appearance = CharacterCatalog.Sanitize(nil)
 	end
+	-- Un personaje que ya tiene progreso nunca se queda "sin despertar"
+	IntroFlags.ApplySafetyNet(chosen)
+	local awakening = IntroFlags.NeedsAwakening(chosen)
 	session.Playing = true
 
 	local slot = PlayerData.Get(player)
 	-- Datos antiguos: un "Invocado" sin tipo recibe uno al azar
 	slot.Race = Config.ResolveRace(slot.Race, rng)
-	local race = Config.Races[slot.Race]
 	updateAttributes(player, slot)
 	task.spawn(loadCharacter, player)
 
-	-- Pequeña espera para que el HUD ya esté visible cuando llegue el mensaje
-	task.delay(1, function()
-		if not PlayerData.Get(player) then
-			return
-		end
-		if race.CanAbsorb then
-			notify(player, "¡Renaciste como Slime! Derrota monstruos y pulsa F para absorberlos.", CYAN)
-		elseif #race.Abilities > 0 then
-			notify(player, "¡Has entrado como " .. race.Name .. "! Usa tus ataques especiales (E).", CYAN)
-		else
-			notify(player, "¡Has entrado como " .. race.Name .. "! Derrota monstruos para subir de nivel.", CYAN)
-		end
-	end)
-	return { Ok = true }
+	if awakening then
+		-- El mensaje de bienvenida espera al final de la Parte B (PlayerData.AwakeningDone)
+		session.WelcomePending = true
+	else
+		-- Pequeña espera para que el HUD ya esté visible cuando llegue el mensaje
+		sendWelcome(player, session, 1)
+	end
+	return { Ok = true, Awakening = awakening }
 end
 
 function PlayerData.ReturnToMenu(player)
@@ -1036,10 +1065,57 @@ function PlayerData.ReturnToMenu(player)
 		return
 	end
 	session.Playing = false
+	session.WelcomePending = false
+	session.PlayCount = (session.PlayCount or 0) + 1 -- anula mensajes de bienvenida aún en espera
 	if player.Character then
 		player.Character:Destroy()
 		player.Character = nil
 	end
+end
+
+--------------------------------------------------------------------------------
+-- Cinemáticas de renacimiento (reglas en server/IntroFlags.luau)
+--------------------------------------------------------------------------------
+
+local lastIntroRequest = {} -- [Player] = tiempo (evita peticiones repetidas)
+local function introCooldown(player)
+	local now = os.clock()
+	if now - (lastIntroRequest[player] or 0) < 0.5 then
+		return true
+	end
+	lastIntroRequest[player] = now
+	return false
+end
+Players.PlayerRemoving:Connect(function(player)
+	lastIntroRequest[player] = nil
+end)
+
+-- El cliente terminó (o saltó) la Parte A de un slot vacío. Solo puede marcar un slot
+-- válido, desbloqueado y SIN personaje, y estando en el menú. Devuelve true si se marcó.
+function PlayerData.RebirthDone(player, index)
+	local session = sessions[player]
+	if not session or session.Playing or not isValidIndex(index) then
+		return false
+	end
+	if not isUnlocked(session.Profile, index) or introCooldown(player) then
+		return false
+	end
+	return IntroFlags.MarkRebirthDone(session.Profile.Data.Slots[index])
+end
+
+-- El cliente terminó (o saltó) la Parte B del personaje con el que está jugando.
+-- Llega entonces el mensaje de bienvenida que Play dejó en espera. Devuelve true si se borró.
+function PlayerData.AwakeningDone(player)
+	local session = sessions[player]
+	if not session or not session.Playing or introCooldown(player) then
+		return false
+	end
+	local cleared = IntroFlags.ClearAwakening(PlayerData.Get(player))
+	if session.WelcomePending then
+		session.WelcomePending = false
+		sendWelcome(player, session, 0.5)
+	end
+	return cleared
 end
 
 --------------------------------------------------------------------------------

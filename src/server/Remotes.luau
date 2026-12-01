@@ -24,6 +24,8 @@ local Remotes = {
 	SetVisualHidden = make("RemoteFunction", "SetVisualHidden"), -- equipo: esconder/mostrar el modelo de un hueco
 	SaveAppearance = make("RemoteFunction", "SaveAppearance"), -- creador: cambiar el aspecto de un personaje
 	ReturnToMenu = make("RemoteEvent", "ReturnToMenu"), -- volver al menú
+	RebirthDone = make("RemoteEvent", "RebirthDone"), -- cinemática: Parte A vista (slotIndex)
+	AwakeningDone = make("RemoteEvent", "AwakeningDone"), -- cinemática: Parte B vista
 
 	-- Juego
 	Attack = make("RemoteEvent", "Attack"), -- cliente -> servidor: atacar

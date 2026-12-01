@@ -78,6 +78,15 @@ Remotes.ReturnToMenu.OnServerEvent:Connect(function(player)
 	PlayerData.ReturnToMenu(player)
 end)
 
+-- Cinemáticas de renacimiento: el cliente avisa al terminar (o saltar) cada parte
+Remotes.RebirthDone.OnServerEvent:Connect(function(player, index)
+	PlayerData.RebirthDone(player, index)
+end)
+
+Remotes.AwakeningDone.OnServerEvent:Connect(function(player)
+	PlayerData.AwakeningDone(player)
+end)
+
 -- Misiones del NPC
 Remotes.Quest.OnServerInvoke = function(player, action, questId)
 	return PlayerData.QuestAction(player, action, questId)

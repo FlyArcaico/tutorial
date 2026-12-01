@@ -362,6 +362,92 @@ function Tests.Run(modules)
 		check(testOk, "Equipo: error en la prueba: " .. tostring(testProblem))
 	end
 
+	-- Cinemáticas de renacimiento: marcas por slot (con slots de prueba: nunca datos reales)
+	do
+		local DataMigrations = require(script.Parent.DataMigrations)
+		local IntroFlags = require(script.Parent.IntroFlags)
+
+		-- La plantilla NO trae las marcas (si no, Reconcile las escribiría en perfiles existentes)
+		local fresh = modules.PlayerData.NewSlotForTest()
+		check(
+			fresh.RebirthDone == nil and fresh.AwakeningPending == nil,
+			"Cinemática: la plantilla del slot trae marcas (Reconcile las añadiría a todos)"
+		)
+
+		-- Parte A: slot vacío y desbloqueado, una sola vez
+		check(IntroFlags.NeedsRebirth(fresh, true), "Cinemática A: un slot vacío no la pide")
+		check(not IntroFlags.NeedsRebirth(fresh, false), "Cinemática A: la pide un slot bloqueado")
+		check(not IntroFlags.NeedsAwakening(fresh), "Cinemática B: la pide un slot vacío")
+		check(IntroFlags.MarkRebirthDone(fresh), "Cinemática A: no se pudo marcar como vista")
+		check(not IntroFlags.NeedsRebirth(fresh, true), "Cinemática A: se repite tras verla")
+		check(not IntroFlags.MarkRebirthDone(fresh), "Cinemática A: se marcó dos veces")
+
+		-- Crear el personaje: Parte B pendiente y la marca de la A ya no hace falta
+		fresh.Created = true
+		IntroFlags.MarkCreated(fresh)
+		check(fresh.RebirthDone == nil, "Cinemática: la marca de la Parte A sigue tras crear")
+		check(IntroFlags.NeedsAwakening(fresh), "Cinemática B: un personaje recién creado no la pide")
+		check(not IntroFlags.NeedsRebirth(fresh, true), "Cinemática A: la pide un personaje creado")
+		check(IntroFlags.ClearAwakening(fresh), "Cinemática B: no se pudo marcar como vista")
+		check(fresh.AwakeningPending == nil, "Cinemática B: la marca no se borró (debe quedar nil)")
+		check(not IntroFlags.NeedsAwakening(fresh), "Cinemática B: se repite tras verla")
+		check(not IntroFlags.ClearAwakening(fresh), "Cinemática B: se borró dos veces")
+
+		-- Personajes existentes: nunca ven ninguna parte ni se les añade nada
+		local existing = { Created = true, Level = 7, XP = 40 }
+		check(not IntroFlags.NeedsRebirth(existing, true), "Cinemática A: la pide un personaje existente")
+		check(not IntroFlags.NeedsAwakening(existing), "Cinemática B: la pide un personaje existente")
+		check(not IntroFlags.MarkRebirthDone(existing), "Cinemática A: se marcó en un personaje existente")
+		check(existing.RebirthDone == nil, "Cinemática A: añadió una marca a un personaje existente")
+		check(not IntroFlags.ApplySafetyNet(existing), "Cinemática: la red de seguridad tocó un personaje sin marca")
+		check(existing.AwakeningPending == nil, "Cinemática B: añadió una marca a un personaje existente")
+		check(not IntroFlags.NeedsRebirth(nil, true) and not IntroFlags.NeedsAwakening(nil), "Cinemática: slot nil")
+
+		-- Red de seguridad: con progreso, nunca se queda "sin despertar"
+		local newborn = { Created = true, Level = 1, XP = 0, AwakeningPending = true }
+		check(not IntroFlags.ApplySafetyNet(newborn), "Cinemática B: la red de seguridad borró una sin progreso")
+		check(IntroFlags.NeedsAwakening(newborn), "Cinemática B: se perdió sin progreso")
+		local withXP = { Created = true, Level = 1, XP = 5, AwakeningPending = true }
+		check(IntroFlags.ApplySafetyNet(withXP) and withXP.AwakeningPending == nil, "Cinemática B: sigue con XP")
+		local leveled = { Created = true, Level = 2, XP = 0, AwakeningPending = true }
+		check(IntroFlags.ApplySafetyNet(leveled) and leveled.AwakeningPending == nil, "Cinemática B: sigue con nivel")
+
+		-- Migraciones: un perfil antiguo no recibe marcas, y las marcas sobreviven a las migraciones
+		local oldProfile = {
+			Slots = {
+				{ Level = 3, XP = 10, Gold = 20, Race = Config.DefaultRace, Spins = 1 }, -- jugado (sin Created)
+				{ Level = 1, XP = 0, Gold = 0, Race = Config.DefaultRace, Spins = Config.StartingSpins }, -- vacío
+				{ Level = 1, XP = 0, Gold = 0, Race = Config.DefaultRace, Spins = Config.StartingSpins }, -- vacío
+			},
+		}
+		for _, slot in oldProfile.Slots do
+			slot.Inventory, slot.Skills, slot.Absorbed, slot.StatPoints = {}, {}, {}, {}
+			slot.Weapons, slot.SkillTries = {}, {}
+		end
+		local migrated = DataMigrations.Run(oldProfile)
+		check(migrated, "Cinemática: el perfil antiguo de prueba no migró")
+		for index, slot in oldProfile.Slots do
+			check(
+				slot.RebirthDone == nil and slot.AwakeningPending == nil,
+				"Cinemática: la migración añadió marcas al slot " .. index
+			)
+		end
+		check(oldProfile.Slots[1].Created == true, "Cinemática: el slot jugado no cuenta como creado")
+		check(not IntroFlags.NeedsAwakening(oldProfile.Slots[1]), "Cinemática B: la pide un personaje antiguo")
+		check(not IntroFlags.NeedsRebirth(oldProfile.Slots[1], true), "Cinemática A: la pide un personaje antiguo")
+		check(IntroFlags.NeedsRebirth(oldProfile.Slots[2], true), "Cinemática A: un slot vacío antiguo no la pide")
+
+		oldProfile.Slots[2].RebirthDone = true
+		oldProfile.Slots[3].Created = true
+		oldProfile.Slots[3].Appearance = {}
+		oldProfile.Slots[3].AwakeningPending = true
+		local again = DataMigrations.Run(oldProfile)
+		check(again, "Cinemática: la segunda migración de prueba falló")
+		check(oldProfile.Slots[2].RebirthDone == true, "Cinemática A: la migración borró la marca")
+		check(oldProfile.Slots[2].Created == false, "Cinemática A: la migración dio por creado un slot vacío")
+		check(oldProfile.Slots[3].AwakeningPending == true, "Cinemática B: la migración borró la marca")
+	end
+
 	-- Habilidades: cada una tiene su código en Combat
 	for abilityId, ability in Config.Abilities do
 		check(modules.Combat.HasAbilityHandler(abilityId), abilityId .. ": no tiene código en Combat")
