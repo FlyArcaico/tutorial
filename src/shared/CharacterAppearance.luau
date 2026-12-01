@@ -8,6 +8,7 @@
 -- Orden de montaje (CharacterAppearance.Assemble):
 --   1. cuerpo de la complexión elegida   2. altura (y escala de raza) con Model:ScaleTo
 --   3. piel, cara, pelo, ropa y calzado AJUSTADOS al cuerpo ya escalado
+--      (la ropa y el calzado son ropa por capas: se adaptan solos al cuerpo con WrapLayer)
 --   4. (servidor) equipo visible, encima de todo (shared/EquipmentVisuals)
 local CharacterCatalog = require(script.Parent.CharacterCatalog)
 
@@ -30,10 +31,6 @@ local BODY_PARTS = {
 	"RightLowerLeg",
 	"RightFoot",
 }
-
-local SOLE_COLOR = Color3.fromRGB(42, 34, 30)
-local GOLD = Color3.fromRGB(214, 172, 84)
-local STEEL = Color3.fromRGB(146, 154, 172)
 
 local function colorOf(field, id)
 	local entry = CharacterCatalog.Get(field, id) or CharacterCatalog.Get(field, CharacterCatalog.Default[field])
@@ -95,7 +92,7 @@ function CharacterAppearance.PrepareHead(rig)
 end
 
 --------------------------------------------------------------------------------
--- Piezas que se pegan al cuerpo (pelo, calzado)
+-- Piezas que se pegan al cuerpo (pelo, cara, ropa por capas)
 --------------------------------------------------------------------------------
 
 local function findAttachment(rig, name)
@@ -135,288 +132,12 @@ local function attachAccessory(rig, accessory)
 	return false
 end
 
-local function decorPart(name, size, color, material)
-	local part = Instance.new("Part")
-	part.Name = name
-	part.Size = size
-	part.Color = color
-	part.Material = material or Enum.Material.SmoothPlastic
-	part.TopSurface = Enum.SurfaceType.Smooth
-	part.BottomSurface = Enum.SurfaceType.Smooth
-	part.CanCollide = false
-	part.CanQuery = false
-	part.CanTouch = false
-	part.Massless = true
-	part.CastShadow = true
-	return part
-end
-
--- Pieza pegada a "base" con un desplazamiento local
--- Escala del cuerpo mientras se ajustan piezas (el cuerpo ya está escalado: altura y raza).
--- Las medidas de los estilos están pensadas a escala 1; piece() las adapta.
-local fitScale = 1
-
--- Tamaño de una parte del cuerpo como si estuviera a escala 1
-local function sizeOf(part)
-	return part.Size / fitScale
-end
-
-local function piece(model, base, name, size, offset, color, material, shape)
-	size *= fitScale
-	offset = CFrame.new(offset.Position * fitScale) * offset.Rotation
-	local part = decorPart(name, size, color, material)
-	if shape then
-		part.Shape = shape
-	end
-	part.CFrame = base.CFrame * offset
-	local weld = Instance.new("Weld")
-	weld.Part0 = base
-	weld.Part1 = part
-	weld.C0 = offset
-	weld.Parent = part
-	part.Parent = model
-	return part
-end
-
---------------------------------------------------------------------------------
--- Calzado: cada estilo construye piezas sobre el pie y la parte baja de la pierna.
--- En R15 el frente es -Z.
---------------------------------------------------------------------------------
-
-local LEATHER = Enum.Material.Leather
-local FABRIC = Enum.Material.Fabric
-local METAL = Enum.Material.Metal
-
-local function shell(model, foot, color, material, extraHeight)
-	local fs = sizeOf(foot)
-	local h = fs.Y + 0.05 + (extraHeight or 0)
-	piece(
-		model,
-		foot,
-		"Shoe",
-		Vector3.new(fs.X + 0.08, h, fs.Z + 0.12),
-		CFrame.new(0, h / 2 - fs.Y / 2 - 0.01, -0.05),
-		color,
-		material
-	)
-	piece(
-		model,
-		foot,
-		"Sole",
-		Vector3.new(fs.X + 0.12, 0.09, fs.Z + 0.16),
-		CFrame.new(0, -fs.Y / 2 - 0.02, -0.05),
-		SOLE_COLOR,
-		Enum.Material.SmoothPlastic
-	)
-end
-
-local function shaft(model, leg, height, color, material, grow)
-	local ls = sizeOf(leg)
-	grow = grow or 0.07
-	return piece(
-		model,
-		leg,
-		"Shaft",
-		Vector3.new(ls.X + grow, height, ls.Z + grow),
-		CFrame.new(0, -ls.Y / 2 + height / 2, 0),
-		color,
-		material
-	)
-end
-
-local function ring(model, leg, y, thickness, grow, color, material)
-	local ls = sizeOf(leg)
-	return piece(
-		model,
-		leg,
-		"Band",
-		Vector3.new(ls.X + grow, thickness, ls.Z + grow),
-		CFrame.new(0, -ls.Y / 2 + y, 0),
-		color,
-		material
-	)
-end
-
-local SHOE_BUILDERS = {}
-
-function SHOE_BUILDERS.TravelBoots(model, foot, leg, color)
-	local dark = color:Lerp(Color3.new(), 0.35)
-	shell(model, foot, color, LEATHER)
-	local h = sizeOf(leg).Y * 0.55
-	shaft(model, leg, h, color, LEATHER)
-	ring(model, leg, h - 0.06, 0.16, 0.16, color:Lerp(Color3.new(1, 1, 1), 0.12), LEATHER) -- doblez
-	ring(model, leg, h * 0.45, 0.08, 0.1, dark, LEATHER) -- correa
-	piece(
-		model,
-		leg,
-		"Buckle",
-		Vector3.new(0.18, 0.14, 0.04),
-		CFrame.new(0.18, -sizeOf(leg).Y / 2 + h * 0.45, -sizeOf(leg).Z / 2 - 0.06),
-		GOLD,
-		METAL
-	)
-end
-
-function SHOE_BUILDERS.AnkleBoots(model, foot, leg, color)
-	shell(model, foot, color, LEATHER)
-	local h = sizeOf(leg).Y * 0.24
-	shaft(model, leg, h, color, LEATHER)
-	ring(model, leg, h - 0.03, 0.07, 0.11, color:Lerp(Color3.new(), 0.4), LEATHER)
-	-- lengüeta delantera con cordones
-	piece(
-		model,
-		leg,
-		"Tongue",
-		Vector3.new(0.34, h, 0.04),
-		CFrame.new(0, -sizeOf(leg).Y / 2 + h / 2, -sizeOf(leg).Z / 2 - 0.05),
-		color:Lerp(Color3.new(1, 1, 1), 0.15),
-		LEATHER
-	)
-	for k = 1, 2 do
-		piece(
-			model,
-			leg,
-			"Lace",
-			Vector3.new(0.36, 0.035, 0.03),
-			CFrame.new(0, -sizeOf(leg).Y / 2 + h * k / 3, -sizeOf(leg).Z / 2 - 0.075),
-			SOLE_COLOR
-		)
-	end
-end
-
-function SHOE_BUILDERS.ClothShoes(model, foot, leg, color)
-	shell(model, foot, color, FABRIC, -0.02)
-	ring(model, leg, 0.05, 0.08, 0.1, color:Lerp(Color3.new(), 0.3), FABRIC)
-end
-
-function SHOE_BUILDERS.TallBoots(model, foot, leg, color)
-	local dark = color:Lerp(Color3.new(), 0.35)
-	shell(model, foot, color, LEATHER)
-	local h = sizeOf(leg).Y * 0.86
-	shaft(model, leg, h, color, LEATHER)
-	ring(model, leg, h - 0.02, 0.2, 0.22, color:Lerp(Color3.new(1, 1, 1), 0.1), LEATHER) -- borde ancho
-	for _, y in { h * 0.3, h * 0.58 } do
-		ring(model, leg, y, 0.07, 0.11, dark, LEATHER)
-		piece(
-			model,
-			leg,
-			"Buckle",
-			Vector3.new(0.14, 0.12, 0.04),
-			CFrame.new(0.2, -sizeOf(leg).Y / 2 + y, -sizeOf(leg).Z / 2 - 0.07),
-			GOLD,
-			METAL
-		)
-	end
-end
-
-function SHOE_BUILDERS.PlateBoots(model, foot, leg, color)
-	shell(model, foot, STEEL, METAL)
-	local fs = sizeOf(foot)
-	piece(
-		model,
-		foot,
-		"ToeTrim",
-		Vector3.new(fs.X + 0.1, 0.06, 0.06),
-		CFrame.new(0, fs.Y * 0.2, -fs.Z / 2 - 0.12),
-		GOLD,
-		METAL
-	)
-	local h = sizeOf(leg).Y * 0.8
-	shaft(model, leg, h, color, LEATHER) -- cuero (del color elegido) debajo de las placas
-	-- placa delantera y rodillera
-	piece(
-		model,
-		leg,
-		"Greave",
-		Vector3.new(sizeOf(leg).X * 0.78, h * 0.92, 0.08),
-		CFrame.new(0, -sizeOf(leg).Y / 2 + h * 0.48, -sizeOf(leg).Z / 2 - 0.07),
-		STEEL,
-		METAL
-	)
-	piece(
-		model,
-		leg,
-		"GreaveTrim",
-		Vector3.new(sizeOf(leg).X * 0.82, 0.06, 0.1),
-		CFrame.new(0, -sizeOf(leg).Y / 2 + h * 0.94, -sizeOf(leg).Z / 2 - 0.08),
-		GOLD,
-		METAL
-	)
-	piece(
-		model,
-		leg,
-		"Knee",
-		Vector3.new(sizeOf(leg).X * 0.62, 0.34, 0.14),
-		CFrame.new(0, sizeOf(leg).Y / 2 - 0.12, -sizeOf(leg).Z / 2 - 0.04),
-		STEEL,
-		METAL
-	)
-	piece(
-		model,
-		leg,
-		"KneeGem",
-		Vector3.new(0.12, 0.12, 0.05),
-		CFrame.new(0, sizeOf(leg).Y / 2 - 0.12, -sizeOf(leg).Z / 2 - 0.12) * CFrame.Angles(0, 0, math.rad(45)),
-		GOLD,
-		METAL
-	)
-end
-
-function SHOE_BUILDERS.MageBoots(model, foot, leg, color)
-	shell(model, foot, color, FABRIC)
-	local fs = sizeOf(foot)
-	-- punta curvada hacia arriba
-	piece(
-		model,
-		foot,
-		"Toe",
-		Vector3.new(fs.X * 0.6, 0.18, 0.4),
-		CFrame.new(0, fs.Y * 0.05, -fs.Z / 2 - 0.2) * CFrame.Angles(math.rad(28), 0, 0),
-		color,
-		FABRIC
-	)
-	piece(
-		model,
-		foot,
-		"ToeTip",
-		Vector3.new(0.18, 0.18, 0.18),
-		CFrame.new(0, fs.Y * 0.32, -fs.Z / 2 - 0.36),
-		GOLD,
-		METAL,
-		Enum.PartType.Ball
-	)
-	local h = sizeOf(leg).Y * 0.42
-	shaft(model, leg, h, color, FABRIC)
-	ring(model, leg, h - 0.03, 0.08, 0.14, GOLD, METAL)
-	ring(model, leg, h - 0.13, 0.05, 0.1, color:Lerp(Color3.new(1, 1, 1), 0.25), FABRIC)
-end
-
-local function buildShoes(rig, shoesId, color)
-	local old = rig:FindFirstChild("CC_Shoes")
-	if old then
-		old:Destroy()
-	end
-	local builder = SHOE_BUILDERS[shoesId] or SHOE_BUILDERS[CharacterCatalog.Default.Shoes]
-	local model = Instance.new("Model")
-	model.Name = "CC_Shoes"
-	fitScale = rig:GetScale()
-	for _, side in { "Left", "Right" } do
-		local foot = rig:FindFirstChild(side .. "Foot")
-		local leg = rig:FindFirstChild(side .. "LowerLeg")
-		if foot and leg then
-			builder(model, foot, leg, color)
-		end
-	end
-	fitScale = 1
-	model.Parent = rig
-end
-
 --------------------------------------------------------------------------------
 -- API
 --------------------------------------------------------------------------------
 
--- Prepara un accesorio (pelo o cara), lo escala como el cuerpo (que ya tiene su altura) y
--- lo pega en su sitio. Devuelve true si se pudo colocar.
+-- Prepara un accesorio (pelo, cara o prenda), lo escala como el cuerpo (que ya tiene su
+-- altura) y lo pega en su sitio. Devuelve true si se pudo colocar.
 local function fitAccessory(rig, accessory)
 	for _, part in accessory:GetDescendants() do
 		if part:IsA("BasePart") then
@@ -457,11 +178,71 @@ function CharacterAppearance.TintHair(accessory, color)
 	end
 end
 
+-- Tiñe una prenda blanca multiplicando su textura (solo prendas con Tint en el catálogo)
+local function tintClothing(accessory, color)
+	for _, part in accessory:GetDescendants() do
+		if part:IsA("SurfaceAppearance") then
+			part.Color = color
+		end
+	end
+end
+
+-- Ropa por capas: cada hueco (Shoes, Outer, Cape) con su capa fija (ClothingLayer).
+-- Si la prenda de un hueco no cambia, solo se actualiza el tinte (volver a ponerla obliga
+-- a recalcular el ajuste al cuerpo, y la vista previa llama a Apply en cada cambio).
+local CLOTHING_SLOTS = { "Shoes", "Outer", "Cape" }
+
+local function applyClothing(rig, appearance, clothingLibrary)
+	for _, slot in CLOTHING_SLOTS do
+		local id = appearance[slot]
+		local entry = CharacterCatalog.Get(slot, id)
+		local colorField = CharacterCatalog.ClothingColorField[slot]
+		local color = if entry
+				and entry.Tint
+				and colorField
+			then colorOf(colorField, appearance[colorField])
+			else Color3.new(1, 1, 1)
+		local current = {}
+		for _, child in rig:GetChildren() do
+			if child:IsA("Accessory") and child:GetAttribute("CreatorClothing") == slot then
+				table.insert(current, child)
+			end
+		end
+		local same = #current > 0 and current[1]:GetAttribute("ClothingId") == id
+		if same then
+			for _, accessory in current do
+				tintClothing(accessory, color)
+			end
+		else
+			for _, accessory in current do
+				accessory:Destroy()
+			end
+			local source = clothingLibrary and clothingLibrary:FindFirstChild(id)
+			if source then
+				for _, piece in source:GetChildren() do
+					if piece:IsA("Accessory") then
+						local accessory = piece:Clone()
+						accessory:SetAttribute("CreatorClothing", slot)
+						accessory:SetAttribute("ClothingId", id)
+						local wrap = accessory:FindFirstChildWhichIsA("WrapLayer", true)
+						if wrap then
+							wrap.Order = CharacterCatalog.ClothingLayer[slot]
+						end
+						tintClothing(accessory, color)
+						fitAccessory(rig, accessory)
+					end
+				end
+			end
+		end
+	end
+end
+
 -- Pone todo el aspecto (menos la altura). hairLibrary = carpeta con los accesorios de
--- pelo por Id (ReplicatedStorage.CharacterAssets.Hair); las caras se buscan en su hermana
--- CharacterAssets.Faces. Se puede llamar varias veces
--- sobre el mismo cuerpo (la vista previa lo hace en cada cambio).
-function CharacterAppearance.Apply(rig, appearance, hairLibrary)
+-- pelo por Id (ReplicatedStorage.CharacterAssets.Hair); las caras y la ropa se buscan en
+-- sus hermanas CharacterAssets.Faces y CharacterAssets.Clothing. Se puede llamar varias
+-- veces sobre el mismo cuerpo (la vista previa lo hace en cada cambio).
+-- options.NoClothes: sin ropa por capas (miniaturas de pelo y cara, mucho más ligeras).
+function CharacterAppearance.Apply(rig, appearance, hairLibrary, options)
 	appearance = CharacterCatalog.Sanitize(appearance)
 
 	-- Piel
@@ -511,22 +292,23 @@ function CharacterAppearance.Apply(rig, appearance, hairLibrary)
 		end
 	end
 
-	-- Ropa (plantillas teñidas)
+	-- Camiseta interior y pantalón: ropa 2D (plantillas), debajo de la ropa por capas
 	for _, child in rig:GetChildren() do
 		if child:IsA("Clothing") or child:IsA("ShirtGraphic") then
 			child:Destroy()
 		end
 	end
-	local outfit = CharacterCatalog.Get("Outfit", appearance.Outfit)
+	local shirtEntry = CharacterCatalog.Get("Shirt", appearance.Shirt)
 	local shirt = Instance.new("Shirt")
 	shirt.Name = "Shirt"
-	shirt.ShirtTemplate = "rbxassetid://" .. outfit.Shirt
-	shirt.Color3 = colorOf("OutfitColor", appearance.OutfitColor)
+	shirt.ShirtTemplate = "rbxassetid://" .. shirtEntry.Template
+	shirt.Color3 = if shirtEntry.Tint then colorOf("ShirtColor", appearance.ShirtColor) else Color3.new(1, 1, 1)
 	shirt.Parent = rig
+	local pantsEntry = CharacterCatalog.Get("Pants", appearance.Pants)
 	local pants = Instance.new("Pants")
 	pants.Name = "Pants"
-	pants.PantsTemplate = "rbxassetid://" .. outfit.Pants
-	pants.Color3 = colorOf("OutfitColor2", appearance.OutfitColor2)
+	pants.PantsTemplate = "rbxassetid://" .. pantsEntry.Template
+	pants.Color3 = if pantsEntry.Tint then colorOf("PantsColor", appearance.PantsColor) else Color3.new(1, 1, 1)
 	pants.Parent = rig
 
 	-- Pelo: accesorio UGC teñido con SurfaceAppearance.Color (conserva sombras y brillos).
@@ -546,8 +328,11 @@ function CharacterAppearance.Apply(rig, appearance, hairLibrary)
 		fitAccessory(rig, accessory)
 	end
 
-	-- Calzado
-	buildShoes(rig, appearance.Shoes, colorOf("ShoesColor", appearance.ShoesColor))
+	-- Ropa por capas y calzado
+	if not (options and options.NoClothes) then
+		local clothingLibrary = hairLibrary and hairLibrary.Parent and hairLibrary.Parent:FindFirstChild("Clothing")
+		applyClothing(rig, appearance, clothingLibrary)
+	end
 
 	rig:SetAttribute("Build", appearance.Build)
 	return appearance

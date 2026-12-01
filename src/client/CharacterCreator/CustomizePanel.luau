@@ -462,7 +462,7 @@ function CustomizePanel:BuildHairPage(page)
 			Skin = self.Appearance.Skin,
 			Face = self.Appearance.Face,
 			EyeColor = self.Appearance.EyeColor,
-		})
+		}, { NoClothes = true })
 		local viewport = Thumbnails.Viewport(card, rig, "Head", {
 			Position = UDim2.fromOffset(8, 6),
 			Size = UDim2.new(1, -16, 1, -34),
@@ -500,7 +500,7 @@ function CustomizePanel:BuildFacePage(page)
 			Face = face.Id,
 			Hair = self.Appearance.Hair,
 			HairColor = self.Appearance.HairColor,
-		})
+		}, { NoClothes = true })
 		local viewport = Thumbnails.Viewport(card, rig, "Face", {
 			Position = UDim2.fromOffset(8, 6),
 			Size = UDim2.new(1, -16, 1, -34),
@@ -612,81 +612,150 @@ function CustomizePanel:BuildBodyPage(page)
 	end)
 end
 
-function CustomizePanel:BuildClothesPage(page)
-	local outfits = section(page, "Atuendo", 1)
-	local outfitGrid = grid(outfits, UDim2.fromOffset(172, 196), 12, 1)
-	local tiles = {}
-	for order, outfit in CharacterCatalog.Outfits do
-		local card = self:Tile(outfitGrid, "Outfit", outfit, order)
+-- Botones de filtro (Todo / Tensura / ...) en fila. onPick(id) al pulsar uno.
+local function filterRow(parent, options, current, onPick)
+	local row = create("Frame", {
+		Size = UDim2.new(1, 0, 0, 34),
+		BackgroundTransparency = 1,
+		LayoutOrder = 1,
+	}, parent)
+	create("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal,
+		Padding = UDim.new(0, 8),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}, row)
+	local buttons = {}
+	local function paint(selected)
+		for id, button in buttons do
+			local on = id == selected
+			Widgets.tween(button, {
+				BackgroundColor3 = if on then Color3.fromRGB(52, 100, 200) else Color3.fromRGB(16, 28, 62),
+				TextColor3 = if on then Color3.new(1, 1, 1) else Colors.Muted,
+			})
+		end
+	end
+	for order, option in options do
+		local button = create("TextButton", {
+			Size = UDim2.fromOffset(100, 32),
+			BackgroundColor3 = Color3.fromRGB(16, 28, 62),
+			FontFace = Art.Fonts.Bold,
+			TextSize = 17,
+			TextColor3 = Colors.Muted,
+			Text = option.Name,
+			AutoButtonColor = false,
+			LayoutOrder = order,
+		}, row)
+		Widgets.corner(button, UDim.new(1, 0))
+		create("UIStroke", {
+			Color = Colors.GoldDeep,
+			Thickness = 1,
+			Transparency = 0.4,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		}, button)
+		Widgets.hover(button, 1.05)
+		button.Activated:Connect(function()
+			paint(option.Id)
+			onPick(option.Id)
+		end)
+		buttons[option.Id] = button
+	end
+	paint(current)
+	return row
+end
+
+-- Casilla de prenda con la imagen del catálogo de Roblox
+function CustomizePanel:ClothingTile(parent, field, entry, order)
+	local card = self:Tile(parent, field, entry, order)
+	if entry.Template and not entry.CatalogId then
+		-- plantilla propia: maniquí 3D con la prenda puesta (se tiñe con el color elegido)
 		local a = table.clone(self.Appearance)
-		a.Outfit = outfit.Id
-		local rig = Thumbnails.Rig(a)
-		local viewport = Thumbnails.Viewport(card, rig, "Body", {
+		a[field] = entry.Id
+		local colorField = CharacterCatalog.ClothingColorField[field]
+		if colorField and entry.Color then
+			a[colorField] = entry.Color
+		end
+		local viewport = Thumbnails.Viewport(card, Thumbnails.Rig(a, { NoClothes = true }), "Torso", {
 			Position = UDim2.fromOffset(6, 4),
 			Size = UDim2.new(1, -12, 1, -32),
 		})
 		viewport.ZIndex = 2
-		table.insert(tiles, rig)
+	elseif entry.CatalogId or entry.AssetId or entry.Pieces then
+		create("ImageLabel", {
+			Position = UDim2.fromOffset(10, 8),
+			Size = UDim2.new(1, -20, 1, -38),
+			BackgroundTransparency = 1,
+			ScaleType = Enum.ScaleType.Fit,
+			Image = Thumbnails.CatalogImage(entry),
+			ZIndex = 2,
+		}, card)
+	else
+		-- "Sin capa" / "Descalzo"
+		Widgets.icon(card, if field == "Shoes" then Art.Images.IconShoes else Art.Images.IconLock, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.42),
+			Size = UDim2.fromOffset(40, 40),
+			ImageColor3 = Colors.Muted,
+			ZIndex = 2,
+		})
 	end
-	table.insert(self.Refreshers, function(field)
-		if field ~= "OutfitColor" and field ~= "OutfitColor2" and field ~= "Skin" then
-			return
-		end
-		local main = CharacterCatalog.Get("OutfitColor", self.Appearance.OutfitColor).Color
-		local second = CharacterCatalog.Get("OutfitColor2", self.Appearance.OutfitColor2).Color
-		local skin = CharacterCatalog.Get("Skin", self.Appearance.Skin).Color
-		for _, rig in tiles do
-			local shirt = rig:FindFirstChildOfClass("Shirt")
-			local pants = rig:FindFirstChildOfClass("Pants")
-			if shirt then
-				shirt.Color3 = main
-			end
-			if pants then
-				pants.Color3 = second
-			end
-			for _, p in rig:GetChildren() do
-				if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" and p.Name ~= "Head" then
-					p.Color = skin
-				end
-			end
-		end
-	end)
+	return card
+end
 
-	local main = section(page, "Color principal", 2)
-	self:Palette(main, "OutfitColor", CharacterCatalog.ClothColors, 1)
-	local second = section(page, "Color secundario", 3)
-	self:Palette(second, "OutfitColor2", CharacterCatalog.ClothColors, 1)
+-- Sección con una lista de prendas (con filtro por grupos si hay más de un grupo) y, debajo,
+-- la paleta de su color, que solo aparece si la prenda elegida se puede teñir.
+function CustomizePanel:ClothingSection(page, title, field, list, order)
+	local holder = section(page, title, order * 10)
+	local groups = {}
+	local seen = {}
+	for _, entry in list do
+		if entry.Group and not seen[entry.Group] then
+			seen[entry.Group] = true
+		end
+	end
+	for _, group in CharacterCatalog.ClothingGroups do
+		if group.Id == "All" or seen[group.Id] then
+			table.insert(groups, group)
+		end
+	end
+	local tiles = {}
+	local tileGrid = grid(holder, UDim2.fromOffset(128, 138), 11, 2)
+	for index, entry in list do
+		local card = self:ClothingTile(tileGrid, field, entry, index)
+		table.insert(tiles, { Card = card, Group = entry.Group })
+	end
+	if #groups > 2 then
+		filterRow(holder, groups, "All", function(groupId)
+			for _, tile in tiles do
+				tile.Card.Visible = groupId == "All" or tile.Group == groupId or tile.Group == nil
+			end
+		end)
+	end
+	local colorField = CharacterCatalog.ClothingColorField[field]
+	if colorField then
+		local colors = section(page, "Color · " .. string.lower(title), order * 10 + 1)
+		self:Palette(colors, colorField, CharacterCatalog.ClothColors, 1)
+		local function refresh()
+			local entry = CharacterCatalog.Get(field, self.Appearance[field])
+			colors.Visible = entry ~= nil and entry.Tint == true
+		end
+		refresh()
+		table.insert(self.Refreshers, function(changed)
+			if changed == field then
+				refresh()
+			end
+		end)
+	end
+end
+
+function CustomizePanel:BuildClothesPage(page)
+	self:ClothingSection(page, "Camiseta interior", "Shirt", CharacterCatalog.Shirts, 1)
+	self:ClothingSection(page, "Exterior", "Outer", CharacterCatalog.Outers, 2)
+	self:ClothingSection(page, "Capa", "Cape", CharacterCatalog.Capes, 3)
+	self:ClothingSection(page, "Pantalón", "Pants", CharacterCatalog.Pants, 4)
 end
 
 function CustomizePanel:BuildShoesPage(page)
-	local shoes = section(page, "Calzado", 1)
-	local shoeGrid = grid(shoes, UDim2.fromOffset(172, 168), 12, 1)
-	local tiles = {}
-	for order, shoe in CharacterCatalog.Shoes do
-		local card = self:Tile(shoeGrid, "Shoes", shoe, order)
-		local viewport = Thumbnails.Viewport(card, nil, "Feet", {
-			Position = UDim2.fromOffset(6, 4),
-			Size = UDim2.new(1, -12, 1, -32),
-		})
-		viewport.ZIndex = 2
-		table.insert(tiles, { Viewport = viewport, Id = shoe.Id })
-	end
-	local function refresh()
-		for _, tile in tiles do
-			local a = table.clone(self.Appearance)
-			a.Shoes = tile.Id
-			Thumbnails.SetModel(tile.Viewport, Thumbnails.Rig(a), "Feet")
-		end
-	end
-	refresh()
-	table.insert(self.Refreshers, function(field)
-		if field == "ShoesColor" or field == "Outfit" or field == "OutfitColor2" or field == "Skin" then
-			refresh()
-		end
-	end)
-
-	local colors = section(page, "Color del calzado", 2)
-	self:Palette(colors, "ShoesColor", CharacterCatalog.ClothColors, 1)
+	self:ClothingSection(page, "Calzado", "Shoes", CharacterCatalog.Shoes, 1)
 end
 
 --------------------------------------------------------------------------------
@@ -734,11 +803,11 @@ function CustomizePanel:Choose(field, value)
 		return
 	end
 	self.Appearance[field] = value
-	-- Al cambiar de atuendo se ponen sus colores recomendados (luego se pueden cambiar)
-	if field == "Outfit" then
-		local outfit = CharacterCatalog.Get("Outfit", value)
-		self.Appearance.OutfitColor = outfit.Main
-		self.Appearance.OutfitColor2 = outfit.Secondary
+	-- Al cambiar de prenda propia se pone su color recomendado (luego se puede cambiar)
+	local colorField = CharacterCatalog.ClothingColorField[field]
+	local entry = colorField and CharacterCatalog.Get(field, value)
+	if entry and entry.Color then
+		self.Appearance[colorField] = entry.Color
 	end
 	-- La cara fija el tono de piel
 	if field == "Face" then
@@ -747,9 +816,6 @@ function CustomizePanel:Choose(field, value)
 	self:RefreshSelection()
 	for _, refresher in self.Refreshers do
 		refresher(field)
-		if field == "Outfit" then
-			refresher("OutfitColor")
-		end
 		if field == "Face" then
 			refresher("Skin")
 		end
@@ -761,7 +827,7 @@ function CustomizePanel:SetAppearance(appearance)
 	self.Appearance = CharacterCatalog.Sanitize(appearance)
 	self:RefreshSelection()
 	for _, refresher in self.Refreshers do
-		for _, field in { "HairColor", "Skin", "Face", "OutfitColor", "ShoesColor" } do
+		for _, field in { "HairColor", "Skin", "Face", "Shirt", "Outer", "Pants", "Shoes" } do
 			refresher(field)
 		end
 	end
@@ -789,7 +855,12 @@ function CustomizePanel.Summary(appearance)
 				.. math.round(BASE_HEIGHT_CM * a.Height)
 				.. " cm",
 		},
-		{ Icon = Art.Images.IconClothes, Text = CharacterCatalog.Get("Outfit", a.Outfit).Name },
+		{
+			Icon = Art.Images.IconClothes,
+			Text = if a.Outer ~= "None"
+				then CharacterCatalog.Get("Outer", a.Outer).Name
+				else CharacterCatalog.Get("Shirt", a.Shirt).Name,
+		},
 		{ Icon = Art.Images.IconShoes, Text = CharacterCatalog.Get("Shoes", a.Shoes).Name },
 	}
 end

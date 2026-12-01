@@ -39,6 +39,7 @@ local rootHeight = 3 -- altura del HumanoidRootPart sobre el suelo
 local headHeight = 5
 local appearance = nil
 local silhouette = nil
+local builtHeight = nil -- altura con la que se montó el cuerpo actual
 
 local yaw = 0
 local yawVelocity = 0
@@ -89,14 +90,6 @@ local function measure()
 		local foot = rig:FindFirstChild(name)
 		if foot then
 			lowest = math.min(lowest, foot.Position.Y - foot.Size.Y / 2)
-		end
-	end
-	local shoes = rig:FindFirstChild("CC_Shoes")
-	if shoes then
-		for _, p in shoes:GetChildren() do
-			if p.Name == "Sole" then
-				lowest = math.min(lowest, p.Position.Y - p.Size.Y / 2)
-			end
 		end
 	end
 	if root and lowest < math.huge then
@@ -163,8 +156,22 @@ function Preview.Show(newAppearance)
 		end)
 		return false
 	end
-	-- Se monta de nuevo en cada cambio (cuerpo y altura primero, luego lo demás encima)
-	newRig(appearance)
+	-- Si cambian la complexión o la altura se monta de nuevo (cuerpo y altura primero, luego
+	-- lo demás encima). Si no, se actualiza el mismo cuerpo: la ropa por capas que no cambia
+	-- se queda puesta (volver a ajustarla al cuerpo cuesta).
+	if rig and rig.Parent and rig:GetAttribute("Build") == appearance.Build and builtHeight == appearance.Height then
+		CharacterAppearance.Apply(rig, appearance, waitForAssets().Hair)
+		for _, p in rig:GetDescendants() do
+			if p:IsA("BasePart") then
+				p.CanCollide = false
+				p.CanQuery = false
+				p.CanTouch = false
+			end
+		end
+	else
+		newRig(appearance)
+		builtHeight = appearance.Height
+	end
 	Preview.SetSilhouette(silhouetteOn)
 	measure()
 	place()

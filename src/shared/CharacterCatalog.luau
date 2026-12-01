@@ -5,8 +5,8 @@
 -- Para añadir una opción basta con añadir una fila aquí:
 --   · Peinados y caras: accesorios UGC del catálogo de Roblox (revisados en Studio, ver
 --     art/hair_preview y art/face_preview). El servidor los carga con InsertService.
---   · Ropa: imágenes propias (art/character_creator/, subidas a Roblox).
---   · Calzado: piezas 3D que se construyen en shared/CharacterAppearance.luau.
+--   · Ropa interior: imágenes propias (art/character_creator/, subidas a Roblox).
+--   · Ropa por capas y calzado: accesorios UGC con WrapLayer (ver "Ropa por capas" abajo).
 -- Los Id (texto) son lo que se guarda en los datos del jugador: NO cambiar un Id existente.
 local CharacterCatalog = {}
 
@@ -191,10 +191,28 @@ CharacterCatalog.Builds = {
 CharacterCatalog.Height = { Min = 0.92, Max = 1.08, Default = 1, Step = 0.01 }
 
 --------------------------------------------------------------------------------
--- Ropa (plantillas propias en tonos claros: Roblox las tiñe con Clothing.Color3)
+-- Ropa, estilo GPO: la camiseta interior y el pantalón son ropa 2D (plantillas: siempre
+-- ajustadas al cuerpo y se ven los zapatos); encima va un exterior opcional (chaqueta,
+-- abrigo, haori...) y el calzado, que son ropa por capas.
+--
+-- Ropa 2D (Shirts / Pants):
+--   Template  imagen de la plantilla (lo que va en ShirtTemplate / PantsTemplate)
+--   Tint      plantilla en tonos claros: se tiñe con Clothing.Color3
+--   Group     filtro del menú
 --------------------------------------------------------------------------------
 
-CharacterCatalog.Outfits = {
+CharacterCatalog.ClothingGroups = {
+	{ Id = "All", Name = "Todo" },
+	{ Id = "Own", Name = "Propios" },
+	{ Id = "Tensura", Name = "Tensura" },
+	{ Id = "Fantasy", Name = "Fantasía" },
+	{ Id = "Japanese", Name = "Japonés" },
+	{ Id = "Casual", Name = "Casual" },
+}
+
+-- Plantillas propias (art/character_creator/, subidas a Roblox): camiseta y pantalón de cada
+-- atuendo antiguo, con sus colores recomendados
+local OWN = {
 	{
 		Id = "Adventurer",
 		Name = "Aventurero",
@@ -244,6 +262,155 @@ CharacterCatalog.Outfits = {
 		Secondary = "Leather",
 	},
 }
+-- (se mantiene para los datos guardados con el campo antiguo Outfit)
+CharacterCatalog.Outfits = OWN
+
+CharacterCatalog.Shirts = {}
+CharacterCatalog.Pants = {}
+for _, own in OWN do
+	table.insert(CharacterCatalog.Shirts, {
+		Id = "s" .. own.Id,
+		Name = own.Name,
+		Template = own.Shirt,
+		Tint = true,
+		Color = own.Main,
+		Group = "Own",
+	})
+	table.insert(CharacterCatalog.Pants, {
+		Id = "p" .. own.Id,
+		Name = own.Name,
+		Template = own.Pants,
+		Tint = true,
+		Color = own.Secondary,
+		Group = "Own",
+	})
+end
+
+-- Ropa 2D del catálogo de Roblox (estilo MMORPG de fantasía), elegida en
+-- art/wardrobe_preview/clasica/: CatalogId = prenda del catálogo (su imagen sale en el menú),
+-- Template = su plantilla. Los colores vienen pintados (no se tiñen).
+local function classic(catalogId, template, name, group)
+	return { Id = "c" .. catalogId, Name = name, Template = template, CatalogId = catalogId, Group = group }
+end
+
+local CLASSIC_SHIRTS = {
+	classic(13020739324, 13020739285, "Rimuru Tempest", "Tensura"), -- C1 rimuru tempest tensura slime
+	classic(13422528511, 13422528495, "Rimuru", "Tensura"), -- C24 [TenSura] Rimuru Tempest
+	classic(130294198705444, 74865043837887, "Rimuru 2", "Tensura"), -- C26 Rimuru Tempest [+]
+	classic(74575587847839, 71021679962648, "Rimuru 3", "Tensura"), -- C27 Rimuru Tempest [+]
+	classic(4798579763, 4798579756, "Rimuru 4", "Tensura"), -- C30 Rimuru Tempest Goblin Village [+]
+	classic(6394496007, 6394495976, "Rimuru 5", "Tensura"), -- C36 Rimuru [+] reincarnated as a slime
+	classic(116263380768402, 111820315168633, "Noble", "Fantasy"), -- C55 Julio Novachrono Royal Fantasy Shirt [ + ]
+	classic(3534416881, 3534416867, "Aventurero", "Fantasy"), -- C95 Brown Adventure T-Shirt (Ayo!)
+	classic(71887179794283, 81501772354752, "Armadura", "Fantasy"), -- C103 Medieval Knight Silver Plate Armor
+	classic(8906457738, 8906457726, "Aventurero 2", "Fantasy"), -- C110 ð’ð¢ð¥ð¯ðžð« ðð®ð¥ð¥ðžð­
+	classic(595225271, 595225266, "Medieval", "Fantasy"), -- C112 Medieval Villager / Peasent Tunic 2 [+]
+	classic(8979911916, 8979911886, "Medieval 2", "Fantasy"), -- C113 Medieval Villager Shirt
+	classic(1586347940, 1586347932, "Aventurero 3", "Fantasy"), -- C114 SA
+	classic(12126184219, 12126184207, "Armadura 2", "Fantasy"), -- C119 [EVIL_PRO_TEAM] "'medieval armor" + [purple color]
+	classic(79414224307450, 98806341894599, "Caballero", "Fantasy"), -- C123 Knight +
+	classic(109322747486984, 87524106851243, "Caballero 2", "Fantasy"), -- C124 Knight [+]
+	classic(102411430195122, 111379563598639, "Caballero 3", "Fantasy"), -- C126 Royal Knight Golden Shirt
+	classic(71788398613238, 75825695803296, "Caballero 4", "Fantasy"), -- C139 Knight [+]
+	classic(124777508388562, 79318616454472, "Caballero 5", "Fantasy"), -- C141 Moon Knight [+]
+	classic(6962895458, 6962895453, "Caballero 6", "Fantasy"), -- C148 Black and Gold Knight Shirt
+	classic(74247672449983, 134146605344587, "Guerrero", "Fantasy"), -- C152 Warrior [+]
+	classic(101197092781932, 75711281352831, "Mago", "Fantasy"), -- C154 Asta Black Clover Magic Warrior Top Shirt [ + ]
+	classic(84666261960547, 129140368004403, "Guerrero 2", "Fantasy"), -- C163 Black warrior suit
+	classic(8398501730, 8398501717, "Túnica", "Fantasy"), -- C165 White Jedi Assassin Warrior Robe +
+	classic(3690810338, 3690810233, "Guerrero 3", "Fantasy"), -- C168 Dune Warrior Shirt
+	classic(6238966041, 6238966016, "Samurái", "Japanese"), -- C177 White Samurai Robe
+	classic(7456262449, 7456262433, "Kimono", "Japanese"), -- C178 Foggy White & Grey Kimono Anime Samurai Robe +
+	classic(6347671682, 6347671667, "Samurái 2", "Japanese"), -- C182 Samurai [ + ]
+	classic(7241682816, 7241682814, "Samurái 3", "Japanese"), -- C183 Black & Gold Samurai
+	classic(5666902007, 5666901996, "Samurái 4", "Japanese"), -- C184 Samurai (Shogun) Shirt
+	classic(8399280075, 8399280066, "Kimono 2", "Japanese"), -- C199 White & Blue Hoari Water Anime Samurai Robe +
+	classic(84288768677421, 108055444438042, "Kimono 3", "Japanese"), -- C201 Black Dragon Kimono Shirt â€“ Yellow Pattern Eye
+	classic(6279861907, 6279861865, "Kimono 4", "Japanese"), -- C202 underworld kimono (sleeves)
+	classic(6290883235, 6290883206, "Kimono 5", "Japanese"), -- C203 Kimono top black and white japanese flower
+	classic(5822080588, 5822080563, "Kimono 6", "Japanese"), -- C211 Black and Red Kimono
+	classic(182766522, 182766521, "Kimono 7", "Japanese"), -- C216 Black Kimono Top - CProductions
+	classic(81276532921457, 123349386220171, "Cazador", "Fantasy"), -- C239 real hunters dont hide
+	classic(83179640915500, 117222078368903, "Cazador 2", "Fantasy"), -- C245 The Hunter [+]
+	classic(116016913257607, 114905551098368, "Cazador 3", "Fantasy"), -- C249 Hunter +
+	classic(13894732451, 13894732433, "Cazador 4", "Fantasy"), -- C252 Hunter
+	classic(159558266, 159558265, "Cazador 5", "Fantasy"), -- C253 Xigniusâ„¢[A.D] Killua Zoldyck (Hunter Exams) [Top]
+	classic(106876546740382, 94905330620310, "Mago 2", "Fantasy"), -- C257 Asta Black Clover Winter Mage Shirt [ + ]
+	classic(133311539816542, 126758539624278, "Mago 3", "Fantasy"), -- C261 Asta Black Clover Wizard Mage Shirt [ + ]
+	classic(123260258980736, 134698493217544, "Mago 4", "Fantasy"), -- C269 Mystical Mage Outfit Shirt [ + ]
+	classic(7103290692, 7103290688, "Mago 5", "Fantasy"), -- C270 TDS Mage Accelerator LVL 3 - 5 Shirt
+	classic(136904535196582, 70724031099657, "Mago 6", "Fantasy"), -- C271 Mage warrior suit
+	classic(7103280494, 7103280486, "Mago 7", "Fantasy"), -- C273 TDS Mage Accelerator LVL 0 - 2 Shirt
+	classic(8400313314, 8400313296, "Mago 8", "Fantasy"), -- C280 Classic OG Wizard Blazing Robe Of Ice Spark Mage
+	classic(5983450646, 5983450620, "Noble 2", "Fantasy"), -- C281 Noble Shirt
+	classic(5047749315, 5047749252, "Aventurero 4", "Fantasy"), -- C285 SA
+	classic(3061254368, 3061254299, "Noble 3", "Fantasy"), -- C286 Blue & Gold Fantasy Noble Suit Top
+	classic(6016740507, 6016740474, "Noble 4", "Fantasy"), -- C290 Noble White [ + ]
+	classic(8489088410, 8489088396, "Noble 5", "Fantasy"), -- C294 Red Noble 1700s Top
+	classic(127751495516179, 86808620704120, "Noble 6", "Fantasy"), -- C297 Rococo Victorian Coat Noble Black (+)
+	classic(5109313210, 5109313178, "Noble 7", "Fantasy"), -- C298 Purple Noble Tunic
+	classic(15431871185, 15431871170, "Aventurero 5", "Fantasy"), -- C299 HALO Reach
+	classic(77100526184940, 71444799834956, "Noble 8", "Fantasy"), -- C301 Noble Ouji Vintage Victorian Black & White suit +
+}
+
+local CLASSIC_PANTS = {
+	classic(13508263877, 13508263849, "Diablo", "Tensura"), -- P6 Diablo Tensura (-)
+	classic(15804671049, 15804671024, "Rimuru", "Tensura"), -- P22 [TenSura] Rimuru Tempest
+	classic(4798577680, 4798577670, "Rimuru 2", "Tensura"), -- P33 Rimuru Tempest Goblin Village [-]
+	classic(6393616239, 6393616207, "Rimuru 3", "Tensura"), -- P34 Rimuru [-] reincarnated as a slime
+	classic(13204000131, 13204000103, "Rimuru 4", "Tensura"), -- P38 Rimuru (-)
+	classic(5390104811, 5390104765, "Rimuru 5", "Tensura"), -- P50 Rimuru Tempest -
+	classic(127319999922184, 139888274443418, "Mago", "Fantasy"), -- P60 Fantasy Mage Style Pants [ - ]
+	classic(96609360492429, 96543262323544, "Aventurero", "Fantasy"), -- P71 Yuno Black Clover Dark Fantasy Pants [ - ]
+	classic(93189705885249, 113029292880018, "Aventurero 2", "Fantasy"), -- P85 Ben 10 Adventure Inspired Pants [ - ]
+	classic(8906468652, 8906468640, "Aventurero 3", "Fantasy"), -- P109 ð’ð¢ð¥ð¯ðžð« ðð®ð¥ð¥ðžð­
+	classic(595223818, 595223815, "Medieval", "Fantasy"), -- P111 Medieval Villager / Peasent Tunic 2 [-]
+	classic(11028399324, 11028399289, "Caballero", "Fantasy"), -- P113 Medieval Knight [-]
+	classic(10013957828, 10013957806, "Medieval 2", "Fantasy"), -- P117 Medieval Villager Pants
+	classic(8979783775, 8979783741, "Medieval 3", "Fantasy"), -- P120 Medieval Pants
+	classic(137955207140418, 110019350255050, "Caballero 2", "Fantasy"), -- P123 Balenci Chevalier Knight Pant(remake
+	classic(106503429446161, 90417854750173, "Caballero 3", "Fantasy"), -- P124 Hornet Hollow Knight
+	classic(10914703582, 10914703571, "Caballero 4", "Fantasy"), -- P127 Royal Knight Golden Pants
+	classic(4110257458, 4110257424, "Caballero 5", "Fantasy"), -- P135 Knight [-]
+	classic(6962899523, 6962899515, "Caballero 6", "Fantasy"), -- P136 Black and Gold Knight 2 Pants
+	classic(11341497609, 11341497578, "Caballero 7", "Fantasy"), -- P137 White Royal Knight Golden pants
+	classic(13223845819, 13223845803, "Caballero 8", "Fantasy"), -- P139 Dark knight [-]
+	classic(8593663457, 8593663451, "Caballero 9", "Fantasy"), -- P147 Moon Knight [-]
+	classic(134563436891107, 115522867240124, "Guerrero", "Fantasy"), -- P155 Loki Elbaf Warrior Battle Pants [ - ]
+	classic(5866594578, 5866594562, "Guerrero 2", "Fantasy"), -- P156 The Accursed Warrior -
+	classic(52825617, 52825616, "Guerrero 3", "Fantasy"), -- P162 Black warrior outfit
+	classic(6909353451, 6909353441, "Samurái", "Japanese"), -- P170 Flower Black Samurai Armor [-]
+	classic(7456298584, 7456298577, "Kimono", "Japanese"), -- P173 Foggy White & Grey Kimono Anime Samurai Robe +
+	classic(6348957585, 6348957554, "Samurái 2", "Japanese"), -- P174 Samurai [ - ]
+	classic(12970321116, 12970321065, "Samurái 3", "Japanese"), -- P180 Samurai
+	classic(3905873202, 3905873175, "Hakama", "Japanese"), -- P186 Samurai Hakama with Haori
+	classic(8399282003, 8399281996, "Kimono 2", "Japanese"), -- P187 White & Blue Hoari Water Anime Samurai Robe -
+	classic(462731765, 462731764, "Kimono 3", "Japanese"), -- P193 White Samurai+ Kimono Lower
+	classic(92432207533915, 106273297639742, "Ninja", "Japanese"), -- P228 Toge Inumaki JJK Anime Ninja Pants Avatar [ - ]
+	classic(111290606968807, 110291409098976, "Cazador", "Fantasy"), -- P245 Hunter
+	classic(76090741935566, 112116418027953, "Cazador 2", "Fantasy"), -- P248 Green Hunter [-]
+	classic(85621849060734, 85449782097099, "Cazador 3", "Fantasy"), -- P249 Hunter
+	classic(88187947724305, 109898264777871, "Cazador 4", "Fantasy"), -- P250 HUNTER REVAMP
+	classic(159558278, 159558277, "Cazador 5", "Fantasy"), -- P251 Xigniusâ„¢[A.D] Killua Zoldyck (Hunter Exams) [Pants
+	classic(85529246954659, 91141802702171, "Mago 2", "Fantasy"), -- P258 Asta Black Clover Roleplay Mage Bottom Pants [ - ]
+	classic(7037780640, 7037780636, "Mago 3", "Fantasy"), -- P262 mage
+	classic(7608425385, 7608425368, "Mago 4", "Fantasy"), -- P268 Mage Merchant Cloak [-]
+	classic(7815263083, 7815263072, "Armadura", "Fantasy"), -- P274 Female Armored Mage Gear [-]
+	classic(5983458845, 5983458807, "Noble", "Fantasy"), -- P289 Noble Pants
+	classic(3061255470, 3061255455, "Noble 2", "Fantasy"), -- P290 Blue & Gold Fantasy Noble Suit
+	classic(1848485587, 1848485576, "Noble 3", "Fantasy"), -- P294 Noble Alchemist -
+	classic(81955360627382, 82748044453402, "Noble 4", "Fantasy"), -- P296 Sixth Noble Spartan Pants
+	classic(7458573178, 7458573168, "Noble 5", "Fantasy"), -- P299 Noble-
+	classic(15431856729, 15431856701, "Aventurero 4", "Fantasy"), -- P305 HALO Reach
+	classic(107064844651327, 101972781359402, "Aventurero 5", "Fantasy"), -- P308 Siberia Hills Anime Sweatpants
+}
+
+for _, entry in CLASSIC_SHIRTS do
+	table.insert(CharacterCatalog.Shirts, entry)
+end
+for _, entry in CLASSIC_PANTS do
+	table.insert(CharacterCatalog.Pants, entry)
+end
 
 -- Paleta de colores de ropa y calzado (tonos de fantasía que combinan con el juego)
 CharacterCatalog.ClothColors = {
@@ -264,17 +431,116 @@ CharacterCatalog.ClothColors = {
 }
 
 --------------------------------------------------------------------------------
--- Calzado (piezas 3D: ver CharacterAppearance.luau)
+-- Ropa por capas (accesorios UGC con WrapLayer, del catálogo de Roblox). Elegida y probada
+-- por el dueño en Studio sobre nuestro cuerpo: art/wardrobe_preview/SELECCION.md. Los
+-- trajes enteros (Tensura, Rimuru, kimonos con hakama) se quitaron: tapaban pantalón y
+-- zapatos y abultaban demasiado.
+-- Las piezas se preparan en Studio (ServerStorage.CreatorPack.Clothing, ver
+-- tools/build_creator_pack.luau): volver a ejecutarlo al cambiar estas listas.
+--   AssetId          una pieza (exterior, capa)
+--   Pieces = {a, b}  calzado: pie izquierdo y derecho (el orden da igual)
+--   Tint = true      prenda blanca/clara: se puede teñir (SurfaceAppearance.Color)
+-- La capa de cada hueco (WrapLayer.Order) la pone el juego: calzado 3 < exterior 5 < capa 7.
 --------------------------------------------------------------------------------
 
-CharacterCatalog.Shoes = {
-	{ Id = "TravelBoots", Name = "Botas de viaje" },
-	{ Id = "AnkleBoots", Name = "Botines" },
-	{ Id = "ClothShoes", Name = "Zapatos de tela" },
-	{ Id = "TallBoots", Name = "Botas altas" },
-	{ Id = "PlateBoots", Name = "Grebas de placas" },
-	{ Id = "MageBoots", Name = "Botas de mago" },
+CharacterCatalog.ClothingLayer = { Shoes = 3, Outer = 5, Cape = 7 }
+
+local function asset(id, name, group, extra)
+	local entry = { Id = "u" .. id, Name = name, AssetId = id, Group = group }
+	for key, value in extra or {} do
+		entry[key] = value
+	end
+	return entry
+end
+
+local function pair(a, b, name, group, extra)
+	local entry = { Id = "u" .. a, Name = name, Pieces = { a, b }, Group = group }
+	for key, value in extra or {} do
+		entry[key] = value
+	end
+	return entry
+end
+
+local TINT = { Tint = true }
+
+-- Exterior: chaquetas, abrigos, haoris y túnicas que dejan ver el pantalón
+CharacterCatalog.Outers = {
+	{ Id = "None", Name = "Sin exterior" },
+	asset(14836299688, "Túnica de aventurero", "Fantasy"),
+	asset(91359280176800, "Túnica sencilla", "Fantasy"),
+	asset(106685566467274, "Uniforme de aventurero", "Fantasy"),
+	asset(14903402542, "Capa anime", "Fantasy"),
+	asset(8648380153, "Gabardina blanca", "Fantasy", TINT),
+	asset(9039392927, "Abrigo largo negro", "Fantasy"),
+	asset(83192762942800, "Gabardina de cazador", "Fantasy"),
+	asset(18129926922, "Gabardina infernal", "Fantasy"),
+	asset(13022027698, "Abrigo cazademonios", "Fantasy"),
+	asset(100517956281783, "Abrigo de sombras", "Fantasy"),
+	asset(71449421757011, "Abrigo del cazador", "Fantasy"),
+	asset(129857106068910, "Espadachín negro", "Fantasy"),
+	asset(88771598809034, "Haori negro", "Fantasy"),
+	asset(126196764463969, "Haori rojo", "Fantasy"),
+	asset(122161042499889, "Túnica de mago blanca", "Fantasy", TINT),
+	asset(72026427000184, "Túnica de mago negra", "Fantasy"),
+	asset(131385946887337, "Abrigo de mago astral", "Fantasy"),
+	asset(113163126746906, "Armadura de caballero", "Fantasy"),
+	asset(112929817250753, "Abrigo militar real", "Fantasy"),
+	asset(126677711048379, "Abrigo de vampiro", "Fantasy"),
+	asset(72929649230798, "Abrigo de aristócrata", "Fantasy"),
+	asset(111819458299154, "Abrigo de monarca", "Fantasy"),
+	asset(12444042879, "Sudadera blanca", "Casual", TINT),
+	asset(86300207603569, "Sudadera ancha", "Casual", TINT),
+	asset(12164571233, "Chaqueta anime negra", "Casual"),
+	asset(12164526478, "Chaqueta anime bicolor", "Casual"),
 }
+
+-- Capas: van encima del exterior
+CharacterCatalog.Capes = {
+	{ Id = "None", Name = "Sin capa" },
+	asset(133985089133707, "Esclavina oscura", "Fantasy"),
+	asset(86620908219572, "Capa real", "Fantasy"),
+}
+
+CharacterCatalog.Shoes = {
+	pair(131930891541791, 82467185703619, "Botas de cuero", "Fantasy"),
+	pair(94240599866454, 132071393038995, "Botas marrones", "Fantasy"),
+	pair(94694193329021, 78718565630768, "Botas altas negras", "Fantasy"),
+	pair(72856223955579, 98087763477410, "Botas medievales", "Fantasy"),
+	pair(94202381824736, 128314204004100, "Botas de fantasía", "Fantasy"),
+	pair(139407528542817, 120596455533086, "Botas de viaje", "Fantasy"),
+	pair(103708966943089, 114017338041498, "Botas con pelo", "Fantasy"),
+	pair(117607948486304, 89101576588034, "Botas de combate", "Fantasy"),
+	pair(134816564607991, 136124505926837, "Botas de caballero", "Fantasy"),
+	pair(127395236549459, 100793845925288, "Botas de caballero oscuro", "Fantasy"),
+	pair(96811617658222, 133447578621743, "Grebas de caballero", "Fantasy"),
+	pair(97788508887641, 131594260992163, "Grebas berserker", "Fantasy"),
+	pair(112152419442173, 90590441811399, "Botas de sacerdotisa", "Fantasy"),
+	pair(85823924880402, 73774614267993, "Botas de príncipe", "Fantasy"),
+	pair(87242422009653, 115499796696975, "Botas élficas curvas", "Fantasy"),
+	pair(108245788141469, 74117171206085, "Botas élficas", "Fantasy"),
+	pair(71695721147368, 91167059249439, "Botas tabi ninja", "Fantasy"),
+	pair(123111626813561, 70613449333202, "Zōri", "Fantasy"),
+	pair(86805549211394, 87585806579454, "Geta de madera", "Fantasy"),
+	pair(96687891114431, 103756945041281, "Geta negras", "Fantasy"),
+	pair(133290321572395, 107148586883606, "Sandalias negras", "Fantasy"),
+	pair(136283177453383, 134540453511430, "Zapatillas blancas", "Casual", TINT),
+	pair(132422534075114, 99862372765323, "Mocasines negros", "Casual"),
+	pair(121043383749410, 110524788097721, "Chanclas negras", "Casual"),
+	{ Id = "Barefoot", Name = "Descalzo", Group = "Fantasy" },
+}
+
+-- Todas las piezas que hay que preparar (pack del creador y servidor)
+function CharacterCatalog.ClothingEntries()
+	local all = {}
+	for _, list in { CharacterCatalog.Outers, CharacterCatalog.Capes, CharacterCatalog.Shoes } do
+		for _, entry in list do
+			if entry.AssetId or entry.Pieces then
+				table.insert(all, entry)
+			end
+		end
+	end
+	return all
+end
 
 --------------------------------------------------------------------------------
 -- Aspecto por defecto y nombre
@@ -288,11 +554,15 @@ CharacterCatalog.Default = {
 	Skin = "Pale",
 	Build = "Normal",
 	Height = 1,
-	Outfit = "Swordsman",
-	OutfitColor = "Midnight",
-	OutfitColor2 = "Black",
-	Shoes = "TravelBoots",
-	ShoesColor = "Leather",
+	Shirt = "sAdventurer",
+	ShirtColor = "Royal",
+	Outer = "None",
+	OuterColor = "White",
+	Cape = "None",
+	Pants = "pAdventurer",
+	PantsColor = "Leather",
+	Shoes = "u131930891541791", -- botas de cuero
+	ShoesColor = "White",
 }
 
 CharacterCatalog.Name = { Min = 3, Max = 16 }
@@ -305,12 +575,20 @@ local LISTS = {
 	EyeColor = CharacterCatalog.EyeColors,
 	Skin = CharacterCatalog.SkinTones,
 	Build = CharacterCatalog.Builds,
-	Outfit = CharacterCatalog.Outfits,
-	OutfitColor = CharacterCatalog.ClothColors,
-	OutfitColor2 = CharacterCatalog.ClothColors,
+	Shirt = CharacterCatalog.Shirts,
+	ShirtColor = CharacterCatalog.ClothColors,
+	Outer = CharacterCatalog.Outers,
+	OuterColor = CharacterCatalog.ClothColors,
+	Cape = CharacterCatalog.Capes,
+	Pants = CharacterCatalog.Pants,
+	PantsColor = CharacterCatalog.ClothColors,
 	Shoes = CharacterCatalog.Shoes,
 	ShoesColor = CharacterCatalog.ClothColors,
 }
+
+-- Hueco de ropa -> campo de su color (solo se usa si la prenda admite tinte)
+CharacterCatalog.ClothingColorField =
+	{ Shirt = "ShirtColor", Outer = "OuterColor", Pants = "PantsColor", Shoes = "ShoesColor" }
 CharacterCatalog.Fields = LISTS
 
 local indexCache = {}
@@ -337,6 +615,14 @@ end
 function CharacterCatalog.Sanitize(appearance)
 	local clean = {}
 	local source = if type(appearance) == "table" then appearance else {}
+	-- Datos antiguos: el atuendo (Outfit) pasa a camiseta + pantalón 2D con sus colores
+	if source.Shirt == nil and type(source.Outfit) == "string" then
+		source = table.clone(source)
+		source.Shirt = "s" .. source.Outfit
+		source.Pants = "p" .. source.Outfit
+		source.ShirtColor = source.OutfitColor
+		source.PantsColor = source.OutfitColor2
+	end
 	for field, list in LISTS do
 		local value = source[field]
 		if type(value) == "string" and CharacterCatalog.Find(list, value) then

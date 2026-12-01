@@ -1,5 +1,6 @@
--- Miniaturas 3D para las casillas del creador (peinados, ropa, calzado) y los retratos de
--- los slots: un cuerpo de verdad con el aspecto puesto, dentro de un ViewportFrame.
+-- Miniaturas 3D para las casillas del creador (peinados, caras, ropa interior) y los
+-- retratos de los slots: un cuerpo de verdad con el aspecto puesto, dentro de un
+-- ViewportFrame. La ropa por capas usa la imagen del catálogo de Roblox (CatalogImage).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -21,7 +22,8 @@ function Thumbnails.IsReady()
 end
 
 -- Cuerpo con el aspecto puesto (sin animar). Nil si los recursos aún no han llegado.
-function Thumbnails.Rig(appearance)
+-- options.NoClothes: sin ropa por capas (miniaturas de pelo y cara).
+function Thumbnails.Rig(appearance, options)
 	local folder = assets()
 	if not folder then
 		return nil
@@ -29,7 +31,7 @@ function Thumbnails.Rig(appearance)
 	appearance = CharacterCatalog.Sanitize(appearance)
 	local base = folder.BaseRigs:FindFirstChild(appearance.Build) or folder.BaseRigs:FindFirstChild("Normal")
 	local rig = base:Clone()
-	CharacterAppearance.Apply(rig, appearance, folder.Hair)
+	CharacterAppearance.Apply(rig, appearance, folder.Hair, options)
 	local humanoid = rig:FindFirstChildOfClass("Humanoid")
 	if humanoid then
 		humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
@@ -81,6 +83,15 @@ function Thumbnails.SetModel(viewport, rig, shotName)
 	local base = if root then root.CFrame else rig:GetPivot()
 	viewport.CurrentCamera.FieldOfView = shot.Fov
 	viewport.CurrentCamera.CFrame = CFrame.lookAt(base * shot.Eye, base * shot.Target)
+end
+
+-- Imagen del catálogo de Roblox de una prenda (no necesita cargar la prenda)
+function Thumbnails.CatalogImage(entry)
+	local assetId = entry.CatalogId or entry.AssetId or (entry.Pieces and entry.Pieces[1])
+	if not assetId then
+		return ""
+	end
+	return string.format("rbxthumb://type=Asset&id=%d&w=150&h=150", assetId)
 end
 
 return Thumbnails

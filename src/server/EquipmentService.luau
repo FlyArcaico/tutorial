@@ -123,7 +123,7 @@ function EquipmentService.SetDye(slot, gearId, channel, colorId)
 	if type(channel) ~= "string" or not string.match(channel, "^%a+$") or #channel > 16 then
 		return false, "Canal no válido"
 	end
-	if colorId ~= nil and not CharacterCatalog.Get("OutfitColor", colorId) then
+	if colorId ~= nil and not CharacterCatalog.Find(CharacterCatalog.ClothColors, colorId) then
 		return false, "Color no válido"
 	end
 	piece.Dyes = if type(piece.Dyes) == "table" then piece.Dyes else {}

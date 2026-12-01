@@ -2,6 +2,7 @@
 -- ReplicatedStorage.CharacterAssets (así el menú y el servidor usan exactamente lo mismo):
 --   Hair/<Id>          peinados UGC (con SurfaceAppearance lista para teñir) cargados con InsertService
 --   Faces/<Id>         caras UGC de cara completa
+--   Clothing/<Id>      ropa por capas y calzado (carpeta con 1 pieza, o 2 en el calzado)
 --   BaseRigs/<Build>   cuerpo R15 vacío para cada complexión, con la cabeza clásica lista
 -- Cuando termina pone el atributo Ready = true en la carpeta.
 local InsertService = game:GetService("InsertService")
@@ -22,6 +23,9 @@ hairFolder.Parent = folder
 local faceFolder = Instance.new("Folder")
 faceFolder.Name = "Faces"
 faceFolder.Parent = folder
+local clothingFolder = Instance.new("Folder")
+clothingFolder.Name = "Clothing"
+clothingFolder.Parent = folder
 local rigFolder = Instance.new("Folder")
 rigFolder.Name = "BaseRigs"
 rigFolder.Parent = folder
@@ -69,6 +73,38 @@ local function loadAccessory(entry, target, kind)
 	accessory.Name = entry.Id
 	accessory.Parent = target
 	result:Destroy()
+end
+
+-- Prenda que no está en CreatorPack: se carga ahora (sin tinte si la prenda lo necesitaba)
+local function loadClothing(entry)
+	local holder = Instance.new("Folder")
+	holder.Name = entry.Id
+	for index, assetId in entry.Pieces or { entry.AssetId } do
+		local model = retry(3, function()
+			return InsertService:LoadAsset(assetId)
+		end)
+		local accessory = model:FindFirstChildWhichIsA("Accessory", true)
+		if not accessory then
+			model:Destroy()
+			holder:Destroy()
+			warn("[Slime Ascension] Prenda sin accesorio:", entry.Id, assetId)
+			return
+		end
+		accessory.Name = "Piece" .. index
+		accessory.Parent = holder
+		model:Destroy()
+	end
+	holder.Parent = clothingFolder
+end
+
+local function clothingFromPack(entry)
+	local pack = ServerStorage:FindFirstChild("CreatorPack")
+	local source = pack and pack:FindFirstChild("Clothing") and pack.Clothing:FindFirstChild(entry.Id)
+	if source and source:GetAttribute("AssetId") == (entry.AssetId or entry.Pieces[1]) then
+		source:Clone().Parent = clothingFolder
+		return true
+	end
+	return false
 end
 
 local function buildRig(build)
@@ -122,6 +158,12 @@ function CharacterAssets.Start()
 	for _, face in CharacterCatalog.Faces do
 		if not fromPack(face, faceFolder, "Faces") then
 			run(loadAccessory, face, faceFolder, "cara")
+		end
+	end
+	for _, entry in CharacterCatalog.ClothingEntries() do
+		if not clothingFromPack(entry) then
+			warn("[Slime Ascension] Prenda fuera de CreatorPack (se carga ahora):", entry.Id)
+			run(loadClothing, entry)
 		end
 	end
 	task.spawn(function()

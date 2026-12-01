@@ -68,18 +68,55 @@ function Tests.Run(modules)
 		check(forced.Skin == CharacterCatalog.Get("Face", "Diablo").Skin, "Creador: la cara no fija la piel")
 		check(not CharacterCatalog.IsRaceCreatable("Slime"), "Creador: Slime aún no debe poder crearse")
 		for _, outfit in CharacterCatalog.Outfits do
-			check(CharacterCatalog.Get("OutfitColor", outfit.Main) ~= nil, "Creador: color principal de " .. outfit.Id)
 			check(
-				CharacterCatalog.Get("OutfitColor2", outfit.Secondary) ~= nil,
+				CharacterCatalog.Find(CharacterCatalog.ClothColors, outfit.Main) ~= nil,
+				"Creador: color principal de " .. outfit.Id
+			)
+			check(
+				CharacterCatalog.Find(CharacterCatalog.ClothColors, outfit.Secondary) ~= nil,
 				"Creador: color secundario de " .. outfit.Id
 			)
 		end
+		-- ropa por capas: Ids únicos, piezas con AssetId y aspecto por defecto válido
+		local clothingIds = {}
+		for _, entry in CharacterCatalog.ClothingEntries() do
+			check(not clothingIds[entry.Id], "Creador: prenda repetida " .. entry.Id)
+			clothingIds[entry.Id] = true
+			if entry.Pieces then
+				check(#entry.Pieces == 2, "Creador: calzado sin sus 2 piezas " .. entry.Id)
+			else
+				check(type(entry.AssetId) == "number" and entry.AssetId > 0, "Creador: prenda sin AssetId " .. entry.Id)
+			end
+		end
+		for _, list in { CharacterCatalog.Shirts, CharacterCatalog.Pants } do
+			for _, entry in list do
+				check(not clothingIds[entry.Id], "Creador: prenda 2D repetida " .. entry.Id)
+				clothingIds[entry.Id] = true
+				check(
+					type(entry.Template) == "number" and entry.Template > 0,
+					"Creador: prenda 2D sin plantilla " .. entry.Id
+				)
+			end
+		end
+		for _, field in { "Shirt", "Outer", "Cape", "Pants", "Shoes" } do
+			check(
+				CharacterCatalog.Get(field, CharacterCatalog.Default[field]) ~= nil,
+				"Creador: prenda por defecto no existe " .. field
+			)
+		end
+		check(
+			CharacterCatalog.Sanitize({ Shoes = "TravelBoots" }).Shoes == CharacterCatalog.Default.Shoes,
+			"Creador: calzado 3D antiguo no pasa al nuevo"
+		)
 		-- datos malos o tramposos del cliente
 		local hacked = CharacterCatalog.Sanitize({ Hair = "NoExiste", Height = 50, Skin = 12, Outfit = "Mage" })
 		check(hacked.Hair == CharacterCatalog.Default.Hair, "Creador: peinado inválido no se corrige")
 		check(hacked.Height == CharacterCatalog.Height.Max, "Creador: altura fuera de límites no se corrige")
 		check(hacked.Skin == CharacterCatalog.Default.Skin, "Creador: piel inválida no se corrige")
-		check(hacked.Outfit == "Mage", "Creador: un atuendo válido se pierde")
+		check(
+			hacked.Shirt == "sMage" and hacked.Pants == "pMage",
+			"Creador: un atuendo antiguo no pasa a camiseta + pantalón"
+		)
 		check(
 			CharacterCatalog.Sanitize({ Height = 0 / 0 }).Height == CharacterCatalog.Height.Default,
 			"Creador: altura NaN"
