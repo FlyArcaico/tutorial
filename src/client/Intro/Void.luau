@@ -2,7 +2,7 @@
 -- lejos del mundo y del creador. Nada choca, nada proyecta sombra y nada se puede tocar.
 --   · el mar: un espejo negro que refleja el cielo
 --   · 5 luces ámbar (recuerdos de la vida anterior) con sus ondas en el agua
---   · la gota de luz (el alma) con su brillo, su reflejo en el agua y sus rayos
+--   · la gota de luz (el alma) con su brillo, su reflejo (destellos en el agua) y sus rayos
 --   · 3 anillos de runas de oro (las MISMAS texturas y tamaños que la plataforma del creador)
 --   · la onda expansiva (borde de luz + el agua que se ilumina a su paso)
 --   · polvo muy tenue (el único emisor de partículas de toda la Parte A; no en modo ligero)
@@ -127,15 +127,54 @@ function Void.Build(origin, art, lite)
 	drop.Light.Parent = drop.Core
 	drop.GlowGui, drop.Glow = glow(drop.Core, art.SoftGlow, 7, Color3.fromRGB(150, 240, 255), true)
 	drop.RaysGui, drop.Rays = glow(drop.Core, art.LightRays, 30, Color3.fromRGB(190, 250, 255), false)
-	-- Reflejo de la gota en el agua: una estela fina hacia la cámara
-	drop.Streak = part({
+	-- Reflejo de la gota en el agua: destellos sueltos entre la gota y la cámara (RebirthVoid los
+	-- hace derivar hacia la cámara, titilar y apagarse con la distancia)
+	-- La base: la imagen de brillo suave estirada sobre el agua (se apaga sola hacia los bordes)
+	drop.PoolLength = 26
+	drop.Pool = part({
 		Name = "DropReflection",
-		Size = Vector3.new(0.5, 0.02, 70),
-		CFrame = at(0, 0.02, -120 + 35),
-		Color = AQUA,
-		Material = Enum.Material.Neon,
+		Size = Vector3.new(3, 0.02, drop.PoolLength),
+		CFrame = at(0, 0.025, -120),
 		Transparency = 1,
 	}, folder)
+	local poolGui = Instance.new("SurfaceGui")
+	poolGui.Face = Enum.NormalId.Top
+	poolGui.LightInfluence = 0
+	poolGui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	poolGui.CanvasSize = Vector2.new(64, 512)
+	poolGui.Adornee = drop.Pool
+	poolGui.Parent = drop.Pool
+	drop.PoolImage = Instance.new("ImageLabel")
+	drop.PoolImage.Size = UDim2.fromScale(1, 1)
+	drop.PoolImage.BackgroundTransparency = 1
+	drop.PoolImage.Image = art.SoftGlow
+	drop.PoolImage.ImageColor3 = AQUA
+	drop.PoolImage.ImageTransparency = 1
+	drop.PoolImage.Parent = poolGui
+	-- Encima, los destellos
+	drop.GlintReach = 28
+	drop.Glints = {}
+	local random = Random.new(7) -- siempre el mismo dibujo
+	local count = if lite then 10 else 20
+	for index = 1, count do
+		local glint = {
+			Start = (index - 1) / count + random:NextNumber(0, 0.6 / count), -- dónde empieza su recorrido
+			Offset = random:NextNumber(-1, 1),
+			Width = random:NextNumber(0.6, 1.2),
+			Length = random:NextNumber(0.08, 0.18),
+			Speed = random:NextNumber(1.6, 3.4),
+			Phase = random:NextNumber(0, math.pi * 2),
+		}
+		glint.Part = part({
+			Name = "DropGlint",
+			Size = Vector3.new(glint.Width, 0.02, glint.Length),
+			CFrame = at(0, 0.03, -120),
+			Color = AQUA,
+			Material = Enum.Material.Neon,
+			Transparency = 1,
+		}, folder)
+		table.insert(drop.Glints, glint)
+	end
 	scene.Drop = drop
 
 	-- Luces de recuerdo (ámbar)

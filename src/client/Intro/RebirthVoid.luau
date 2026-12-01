@@ -13,7 +13,11 @@ local RebirthVoid = {}
 
 RebirthVoid.End = 32.4 -- a partir de aquí la pantalla está en blanco y empieza A6
 
-local DROP = Vector3.new(0, 3, -120) -- la gota, respecto al origen del mar
+local DROP = Vector3.new(0, 3, -120) -- la gota, respecto al origen del mar (A1-A3: en el horizonte)
+-- A4 "la llamada": la gota VIENE hacia ti (no es la cámara la que se acerca) y se detiene en
+-- el centro de los anillos de runas; desde ahí ocurre todo A5.
+local ARRIVE = Vector3.new(0, 3, -62)
+local APPROACH_START, APPROACH_END = 20, 24.3
 
 --------------------------------------------------------------------------------
 -- Ayudas
@@ -72,6 +76,11 @@ local function sample(keys, t)
 	return keys[#keys][2]
 end
 
+-- Dónde está la gota (sin el flotar ni el ascenso) en el segundo t
+local function dropBase(t)
+	return DROP:Lerp(ARRIVE, smooth(seg(t, APPROACH_START, APPROACH_END)))
+end
+
 -- Latido: "pum-pum" dentro de cada ciclo (fase 0..1)
 local function beat(phase)
 	local function bump(x, c, w)
@@ -105,7 +114,7 @@ RebirthVoid.Heartbeat = heartbeat
 -- A5: medio giro alrededor de la columna (0° = de frente, delante de la gota)
 local function orbit(angle, radius, height)
 	local a = math.rad(angle)
-	return Vector3.new(math.sin(a) * radius, height, DROP.Z + math.cos(a) * radius)
+	return Vector3.new(math.sin(a) * radius, height, ARRIVE.Z + math.cos(a) * radius)
 end
 
 local CAMERA_KEYS = {
@@ -114,8 +123,12 @@ local CAMERA_KEYS = {
 	{ 12, Vector3.new(0.3, 2.2, -6) },
 	{ 16, Vector3.new(0.1, 2.3, -8.2) },
 	{ 20, Vector3.new(0, 2.2, -9.5) },
-	{ 23.5, Vector3.new(0, 1.5, -48) },
-	{ 27, orbit(0, 24, 1.2) },
+	-- A4: la cámara apenas avanza y SUBE (los anillos, planos sobre el agua, se leen desde
+	-- arriba como elipses); quien recorre la distancia es la gota
+	{ 22.5, Vector3.new(0, 4, -21) },
+	{ 24.3, Vector3.new(0, 7.5, -32) },
+	{ 25.8, Vector3.new(0, 6, -35) },
+	{ 27, orbit(0, 24, 1.2) }, -- A5: baja al agua para ver subir la gota
 	{ 28, orbit(22, 21, 1.5) },
 	{ 29, orbit(55, 17.5, 2) },
 	{ 30, orbit(88, 15, 2.6) },
@@ -132,8 +145,8 @@ local LOOK_KEYS = {
 	{ 15.8, Vector3.new(8, 8, -30) }, -- recuerdos 2-3 (derecha)
 	{ 18.2, Vector3.new(-2, 6, -24) },
 	{ 19.6, Vector3.new(0.5, 3.4, -14) }, -- el quinto pasa delante del objetivo
-	{ 21, Vector3.new(0, 9, -120) }, -- vuelve a la llamada
-	{ 24, Vector3.new(0, 4.5, -120) },
+	{ 21, Vector3.new(0, 9, -115) }, -- vuelve a la llamada
+	{ 24, Vector3.new(0, 2.2, ARRIVE.Z) }, -- la gota llega al centro de los anillos
 }
 
 local MEMORY_SPOTS = {
@@ -161,6 +174,13 @@ local COLD = Color3.fromRGB(222, 232, 255)
 local DAWN_TINT = Color3.fromRGB(214, 255, 250)
 local GOLD = Color3.fromRGB(255, 214, 120)
 local GOLD_HOT = Color3.fromRGB(255, 240, 200)
+-- Las calcomanías reciben la luz de la escena: de noche (ambiente azul + luz aguamarina de la
+-- gota + tinte frío) el oro se vería verde. Este color lo compensa para que se lea oro; con el
+-- amanecer vuelve al oro normal. (Valores > 1 = la calcomanía brilla más.)
+-- selene: allow(roblox_incorrect_color3_new_bounds)
+local GOLD_NIGHT = Color3.new(2.4, 1.15, 0.35)
+-- selene: allow(roblox_incorrect_color3_new_bounds)
+local GOLD_NIGHT_HOT = Color3.new(2.5, 1.4, 0.75)
 
 -- Efectos de la capa de luz de la Parte A (todo se quita con layer:Pop())
 function RebirthVoid.SetupLighting(layer, lite)
@@ -209,12 +229,13 @@ function RebirthVoid.Apply(scene, layer, fx, t, now)
 	Lighting.Brightness = lerp(0.15, 1.6, dawn)
 	Lighting.Ambient = lerpColor(Color3.fromRGB(4, 6, 12), Color3.fromRGB(40, 70, 80), dawn)
 	Lighting.OutdoorAmbient = lerpColor(Color3.fromRGB(10, 14, 28), Color3.fromRGB(70, 140, 150), dawn)
-	Lighting.ExposureCompensation = lerp(lerp(-0.6, 0.7, clear), 0.5, dawn) + 2.6 * burst
-	atmosphere.Density = lerp(lerp(0.92, 0.4, clear), 0.3, smooth(seg(t, 20, 27)) * (1 - dawn) + dawn)
+	-- (A2: lo justo para leer horizonte y estrellas sin perder el misterio)
+	Lighting.ExposureCompensation = lerp(lerp(-0.6, 0.8, clear), 0.5, dawn) + 2.6 * burst
+	atmosphere.Density = lerp(lerp(0.92, 0.34, clear), 0.3, smooth(seg(t, 20, 27)) * (1 - dawn) + dawn)
 	atmosphere.Offset = 0.15
 	atmosphere.Color = lerpColor(lerpColor(NIGHT_FOG, SEA_FOG, clear), DAWN_FOG, dawn)
 	atmosphere.Decay = lerpColor(lerpColor(NIGHT_FOG, SEA_DECAY, clear), DAWN_DECAY, dawn)
-	atmosphere.Haze = lerp(lerp(0, 1.4, clear), 2.4, dawn)
+	atmosphere.Haze = lerp(lerp(0, 1.75, clear), 2.4, dawn)
 	atmosphere.Glare = lerp(0, 0.7, dawn)
 
 	local cold = smooth(seg(t, 18.5, 21.5)) * (1 - dawn) -- el pasado se ha ido: todo más frío
@@ -240,33 +261,55 @@ function RebirthVoid.Apply(scene, layer, fx, t, now)
 	-- La gota de luz
 	----------------------------------------------------------------------------
 	local drop = scene.Drop
+	local base = dropBase(t)
 	local dropY = DROP.Y + 0.12 * math.sin(t * 1.3) * (1 - rise) + 5 * rise
-	local dropPos = origin * (DROP + Vector3.new(0, dropY - DROP.Y, 0))
+	local dropLocal = Vector3.new(base.X, dropY, base.Z)
+	local dropPos = origin * dropLocal
 	local presence = smooth(seg(t, 1.5, 2.4)) -- aparece en A1
 	local call = smooth(seg(t, 20, 25)) -- A4: se acerca y crece
-	local size = 0.9 * (1 + 0.12 * pulse) * lerp(1, 0.35, gather)
+	local size = lerp(0.9, 1.1, call) * (1 + 0.12 * pulse) * lerp(1, 0.35, gather)
 	drop.Core.Size = Vector3.one * size
 	drop.Core.CFrame = CFrame.new(dropPos)
 	drop.Core.Transparency = 1 - presence
 	if drop.Shell then
-		drop.Shell.Size = Vector3.one * 1.7 * (1 + 0.06 * pulse) * lerp(1, 0.3, gather)
+		drop.Shell.Size = Vector3.one * lerp(1.7, 2.1, call) * (1 + 0.06 * pulse) * lerp(1, 0.3, gather)
 		drop.Shell.CFrame = drop.Core.CFrame
 		drop.Shell.Transparency = lerp(1, 0.55, presence)
 	end
 	drop.Light.Brightness = (lerp(0.6, 2.6, call) + 1.2 * pulse + 4 * gather) * presence
 	drop.Light.Range = lerp(10, 20, call)
-	-- El brillo: un punto lejano en A1-A2 que late; en A4 se vuelve presencia; al reunirse todo, cegador
-	drop.GlowGui.Size = UDim2.fromScale(
-		lerp(5, 8, call) * (1 + 0.3 * pulse) * lerp(1, 1.6, gather),
-		lerp(5, 8, call) * (1 + 0.3 * pulse) * lerp(1, 1.6, gather)
-	)
-	drop.Glow.ImageTransparency = 1 - presence * (0.55 + 0.45 * math.max(pulse, gather, call * 0.6))
+	-- El brillo: un punto lejano en A1-A2 que late; en A4 se vuelve presencia; al reunirse todo, cegador.
+	-- (En A4 la gota ya está el doble de cerca, así que en pantalla crece sola: el halo solo
+	-- crece un poco y se mantiene suave para no tapar el anillo interior, de 11 studs.)
+	local glowSize = lerp(5, 6.5, call) * (1 + 0.3 * pulse) * lerp(1, 1.6, gather)
+	drop.GlowGui.Size = UDim2.fromScale(glowSize, glowSize)
+	drop.Glow.ImageTransparency = 1 - presence * (0.55 + 0.4 * math.max(pulse, gather, call * 0.8))
 	-- Rayos detrás de la gota: se abren al ascender
 	drop.Rays.ImageTransparency = 1 - 0.75 * rise * (1 - 0.6 * gather)
 	drop.Rays.Rotation = t * 6
 	drop.RaysGui.Size = UDim2.fromScale(lerp(14, 34, rise), lerp(14, 34, rise))
-	-- Reflejo de la gota en el agua (estela hacia la cámara)
-	drop.Streak.Transparency = 1 - presence * lerp(0.18, 0.35, call) * (1 - rise * 0.7) * (1 - dawn)
+	-- Reflejo de la gota en el agua: destellos sueltos hacia la cámara (como la luna en el mar).
+	-- Cada uno titila a su ritmo y se apagan con la distancia: nada de una pieza sólida.
+	-- Los destellos derivan despacio hacia la cámara (como el agua) y se abren al acercarse.
+	local reflection = presence * lerp(0.45, 0.8, call) * (1 - rise * 0.7) * (1 - dawn)
+	-- Debajo, una mancha de luz suave y alargada (sin bordes) que respira con el latido
+	local poolLength = drop.PoolLength
+	local poolWidth = lerp(2.2, 3.4, call) * (1 + 0.06 * math.sin(t * 0.9)) * (1 - 0.6 * rise)
+	drop.Pool.Size = Vector3.new(poolWidth, 0.02, poolLength)
+	drop.Pool.CFrame = origin * CFrame.new(base.X, 0.025, base.Z + poolLength * 0.42)
+	drop.PoolImage.ImageTransparency = 1 - reflection * 0.6 * (0.85 + 0.15 * pulse)
+	local reach = drop.GlintReach
+	for index, glint in drop.Glints do
+		local flow = (glint.Start + t * 0.035) % 1
+		local d = 1.5 + flow ^ 1.3 * (reach - 2)
+		local fade = (1 - d / reach) ^ 2 * smooth(flow / 0.08) -- (nace sin saltos junto a la gota)
+		local shimmer = (0.5 + 0.5 * math.sin(t * glint.Speed + glint.Phase)) ^ 2
+		local width = glint.Width * lerp(0.4, 1.5, d / reach) * (0.8 + 0.4 * shimmer) * (1 - 0.8 * rise)
+		local x = base.X + glint.Offset * (0.3 + d * 0.07) + 0.15 * math.sin(t * 0.8 + index * 1.7)
+		glint.Part.Size = Vector3.new(math.max(width, 0.05), 0.02, glint.Length)
+		glint.Part.CFrame = origin * CFrame.new(x, 0.03, base.Z + d)
+		glint.Part.Transparency = 1 - reflection * fade * (0.15 + 0.85 * shimmer)
+	end
 
 	----------------------------------------------------------------------------
 	-- A3: las luces de recuerdo
@@ -323,9 +366,10 @@ function RebirthVoid.Apply(scene, layer, fx, t, now)
 		-- Al reunirse todo: los anillos se cierran hacia la gota
 		local shrink = lerp(1, 0.04, gather)
 		local spin = now * speeds[index] + (if speeds[index] > 0 then 1 else -1) * 2.2 * rise ^ 2
+		-- (salen del agua donde se detiene la gota: la gota llega al centro de los anillos)
 		local position = if gather > 0
-			then CFrame.new(origin * Vector3.new(0, y, DROP.Z)):Lerp(drop.Core.CFrame, gather)
-			else origin * CFrame.new(0, y, DROP.Z)
+			then CFrame.new(origin * Vector3.new(0, y, ARRIVE.Z)):Lerp(drop.Core.CFrame, gather)
+			else origin * CFrame.new(0, y, ARRIVE.Z)
 		local ringSize = ring.Size * shrink
 		if index == 1 then
 			-- El anillo de la base se hunde en el agua y SE CONVIERTE en la onda
@@ -334,7 +378,9 @@ function RebirthVoid.Apply(scene, layer, fx, t, now)
 		ring.Part.Size = Vector3.new(ringSize, 0.05, ringSize)
 		ring.Part.CFrame = CFrame.new(position.Position) * (origin - origin.Position) * CFrame.Angles(0, spin, 0)
 		local alpha = visible * (if index == 1 then 1 - smooth(seg(t, 30.1, 30.7)) else 1 - gather)
-		local color = lerpColor(GOLD, GOLD_HOT, math.max(rise * 0.6, gather))
+		local warm = lerpColor(GOLD_NIGHT, GOLD, dawn)
+		local hot = lerpColor(GOLD_NIGHT_HOT, GOLD_HOT, dawn)
+		local color = lerpColor(warm, hot, math.max(rise * 0.6, gather))
 		for _, decal in ring.Decals do
 			decal.Transparency = 1 - 0.85 * alpha
 			decal.Color3 = color
@@ -345,6 +391,8 @@ function RebirthVoid.Apply(scene, layer, fx, t, now)
 	-- A5: la onda expansiva (nace del anillo de la base) y el agua que se ilumina
 	----------------------------------------------------------------------------
 	local radius = lerp(15, 1000, wave)
+	scene.WaveAnchor.CFrame = origin * CFrame.new(0, 0.08, ARRIVE.Z)
+	scene.Fill.CFrame = origin * CFrame.new(0, 0.03, ARRIVE.Z) * CFrame.Angles(0, 0, math.rad(90))
 	scene.Wave.Radius = radius
 	scene.Wave.InnerRadius = radius - (1.2 + radius * 0.015)
 	scene.Wave.Transparency = if t < 30 or wave >= 1 then 1 else lerp(0.05, 0.85, wave)
@@ -360,7 +408,6 @@ function RebirthVoid.Apply(scene, layer, fx, t, now)
 	if t > 26 then
 		-- A4 -> A5: mira a la gota mientras sube; luego un poco hacia el mar para ver la onda
 		local towardDrop = smooth(seg(t, 26, 27.5))
-		local dropLocal = DROP + Vector3.new(0, dropY - DROP.Y, 0)
 		local sea = dropLocal + Vector3.new(-30, -6, 30)
 		look = look:Lerp(dropLocal:Lerp(sea, 0.35 * smooth(seg(t, 30, 30.8)) * (1 - gather)), towardDrop)
 	end
@@ -380,7 +427,7 @@ function RebirthVoid.Apply(scene, layer, fx, t, now)
 
 	local fov = 50
 	fov = lerp(fov, 55, smooth(seg(t, 4.5, 9)))
-	fov = lerp(fov, 42, smooth(seg(t, 20, 27)))
+	fov = lerp(fov, 42, smooth(seg(t, 24.3, 27))) -- (después de la llegada: que A4 no parezca un zoom)
 	fov = lerp(fov, 30, burst)
 	return camera, fov
 end
