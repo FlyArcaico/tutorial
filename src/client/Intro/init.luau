@@ -18,6 +18,7 @@ local TextChatService = game:GetService("TextChatService")
 local Workspace = game:GetService("Workspace")
 
 local IntroConfig = require(script.IntroConfig)
+local Audio = require(script.Audio)
 local ScreenFx = require(script.ScreenFx)
 
 local player = Players.LocalPlayer
@@ -181,16 +182,19 @@ function Intro.RebirthIfNeeded(summary, prepare)
 	setPlaying("Rebirth")
 	local started = os.clock()
 	local skipped = false
-	local screen, restoreCoreGui = nil, nil
+	local screen, restoreCoreGui, track = nil, nil, nil
 
 	local ok, problem = pcall(function()
+		Audio.Preload("Rebirth") -- (mientras la pantalla de carga termina)
 		waitForLoadingScreen()
+		started = os.clock() -- el reloj de la parte empieza cuando de verdad se ve
 		screen = ScreenFx.Begin(function()
 			skipped = true
 			log("Parte A: saltada a los", string.format("%.1f s", os.clock() - started))
 		end)
 		ScreenFx.HideCurtain(false) -- la pantalla de la cinemática ya tapa lo mismo
 		restoreCoreGui = hideCoreGui()
+		track = Audio.Start("Rebirth")
 		log("Parte A: inicio (slot " .. tostring(summary.Index) .. ")")
 
 		local function stop()
@@ -211,6 +215,9 @@ function Intro.RebirthIfNeeded(summary, prepare)
 
 	-- Final (siempre): el creador queda listo debajo, el servidor apunta que ya se vio
 	-- (saltarla también cuenta) y se devuelve la imagen
+	if track then
+		pcall(track.Stop, track, if skipped then IntroConfig.Audio.SkipFade else IntroConfig.Audio.EndFade.Rebirth)
+	end
 	runPrepare()
 	summary.Rebirth = false
 	pcall(rebirthDoneRemote.FireServer, rebirthDoneRemote, summary.Index)
@@ -246,7 +253,7 @@ function Intro.AwakenIfNeeded(result)
 	local skipped = false
 	local camera = Workspace.CurrentCamera
 	local screen, restoreCoreGui, controls, characterConnection = nil, nil, nil, nil
-	local cameraGuard = nil
+	local cameraGuard, track = nil, nil
 
 	local ok, problem = pcall(function()
 		screen = ScreenFx.Begin(function()
@@ -275,6 +282,8 @@ function Intro.AwakenIfNeeded(result)
 				controls:Disable()
 			end
 		end)
+		Audio.Preload("Awakening")
+		track = Audio.Start("Awakening")
 		log("Parte B: inicio")
 
 		local function stop()
@@ -298,6 +307,7 @@ function Intro.AwakenIfNeeded(result)
 			"a los",
 			string.format("%.1f s", os.clock() - started)
 		)
+		track:Mark("Ready") -- (también si no llegó: la cinemática sigue igual)
 
 		-- (fase 2: sin escenas todavía)
 		waitUnless(settings.Duration, stop)
@@ -307,6 +317,9 @@ function Intro.AwakenIfNeeded(result)
 	end
 
 	-- Entrega (siempre): la misma cámara que la entrada normal (client/init.client.luau)
+	if track then
+		pcall(track.Stop, track, if skipped then IntroConfig.Audio.SkipFade else IntroConfig.Audio.EndFade.Awakening)
+	end
 	if characterConnection then
 		characterConnection:Disconnect()
 	end
