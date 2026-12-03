@@ -30,7 +30,7 @@ local CYAN = Color3.fromRGB(90, 230, 255)
 local TURQUOISE = Color3.fromRGB(110, 235, 255)
 local BIRTH_LIGHT = Color3.fromRGB(150, 240, 255) -- el frente de luz que genera la gota
 local FORGE_HOT =Color3.fromRGB(255, 205, 120) -- la punta de los aros mientras se dibujan
-local SHARD_TEAL = Color3.fromRGB(40, 160, 190)
+local SHARD_TEAL = Color3.fromRGB(110, 205, 215)
 local BIRTH_TEAL = Color3.fromRGB(50, 175, 205)
 local BIRTH_WHITE = Color3.fromRGB(220, 255, 255)
 local WARM_WHITE = Color3.fromRGB(255, 244, 224)
@@ -319,8 +319,10 @@ function CrystalRitual.Build(origin: Vector3, kit: Instance, art, lite: boolean)
 		local p = take(string.format("Shard%03d", index - 1))
 		if p then
 			-- (el material Glass de Roblox no deja ver los brillos de detrás: se vería negro)
-			p.Material = Enum.Material.Neon -- (brillan solos: con plástico las luces doradas los tiñen de oro)
-			p.Reflectance = 0.2
+			-- (en neón eran triángulos planos de cian chillón: el estallido parecía de otro estilo;
+			-- en plástico con reflejo tienen luz y sombra, como vidrio del mismo cristal)
+			p.Material = Enum.Material.SmoothPlastic
+			p.Reflectance = 0.35
 			p.Color = SHARD_TEAL
 			p.Transparency = 1
 			table.insert(scene.Shards, { Part = p, Size = p.Size, Info = info, H = 0 })
@@ -843,10 +845,13 @@ local function skinFront(rise)
 	return rise * (1 + SKIN_SOFT + 0.02) - 0.02
 end
 
-local function placePiece(entry, whole: BasePart)
+-- (las mallas de los trozos de aro llegan giradas media vuelta sobre su eje: sin corregir se ve su cara
+-- de dentro, sin runas, como bloques oscuros mientras el aro se dibuja)
+local PIECE_TURN = CFrame.Angles(0, math.pi, 0)
+local function placePiece(entry, whole: BasePart, turned: boolean?)
 	local src = Pieces.Sources[entry.Info.Source]
 	local k = Vector3.new(whole.Size.X / src.Size.X, whole.Size.Y / src.Size.Y, whole.Size.Z / src.Size.Z)
-	entry.Part.CFrame = whole.CFrame * CFrame.new(entry.Info.Offset * k)
+	entry.Part.CFrame = whole.CFrame * CFrame.new(entry.Info.Offset * k) * (if turned then PIECE_TURN else CFrame.identity)
 	entry.Part.Size = entry.Info.Size * k
 end
 
@@ -979,7 +984,8 @@ function CrystalRitual.Apply(scene, fx, t, camera: Camera)
 		local item = scene.Parts[name]
 		if item then
 			place(scene, name, drop * crystalCF * item.Base, math.max(coreGrow, 0.03))
-			item.Part.Transparency = if coreGrow < 0.03 then 1 else (if name == "Heart" then 0.25 else 0)
+			-- (el corazón lleva horneado el de Blender, facetas y núcleo incluidos: opaco)
+			item.Part.Transparency = if coreGrow < 0.03 then 1 else 0
 		end
 	end
 	local hp = heartPos(t)
@@ -1054,9 +1060,12 @@ function CrystalRitual.Apply(scene, fx, t, camera: Camera)
 			if runeItem then
 				place(scene, ringName .. "Runes", m)
 			end
-			-- (solo el aro de oro se dibuja en arco; las runas llegan con el aro entero, como en el render)
-			for _, group in { ringPieces } do
-				local whole = if group == ringPieces then item.Part else (runeItem and runeItem.Part)
+			-- la franja de runas se dibuja a la vez que el oro (si no, el aro se ve hueco hasta cerrarse);
+			-- las runas no se forjan: entran ya con su textura
+			local runePieces = scene.Build.Rings[ringName .. "Runes"]
+			for _, group in { ringPieces, runePieces or {} } do
+				local isRunes = group ~= ringPieces
+				local whole = if isRunes then (runeItem and runeItem.Part) else item.Part
 				for _, entry in group do
 					local count = Pieces.Sources[entry.Info.Source].Count
 					local reach = sweep * (count + 8) -- (+8: la punta se ha enfriado cuando llega el aro entero)
@@ -1065,16 +1074,27 @@ function CrystalRitual.Apply(scene, fx, t, camera: Camera)
 						local behind = reach - entry.Info.Index
 						entry.BaseColor = entry.BaseColor or entry.Part.Color
 						entry.BaseMaterial = entry.BaseMaterial or entry.Part.Material
-						local heat = 1 - smooth(math.clamp((behind - 0.5) / 7, 0, 1))
-						placePiece(entry, whole)
+						local heat = if isRunes then 0 else 1 - smooth(math.clamp((behind - 0.5) / 7, 0, 1))
+						placePiece(entry, whole, true)
 						entry.Part.Transparency = lerp(0.7, 0, smooth(math.clamp(behind, 0, 1)))
-						entry.Part.Material = if heat > 0.3 then Enum.Material.Neon else entry.BaseMaterial
-						entry.Part.Color = entry.BaseColor:Lerp(FORGE_HOT, if heat > 0.3 then heat else 0)
+						-- (con textura horneada el neón sale NEGRO: entonces se tiñe la textura y no se cambia el material)
+						local look = entry.Part:FindFirstChildOfClass("SurfaceAppearance")
+						if look then
+							entry.BaseLook = entry.BaseLook or look.Color
+							look.Color = entry.BaseLook:Lerp(FORGE_HOT, heat)
+						else
+							entry.Part.Material = if heat > 0.3 then Enum.Material.Neon else entry.BaseMaterial
+							entry.Part.Color = entry.BaseColor:Lerp(FORGE_HOT, if heat > 0.3 then heat else 0)
+						end
 						entry.Shown = true
 					elseif entry.Shown then
 						entry.Part.Transparency = 1
 						entry.Part.Material = entry.BaseMaterial or entry.Part.Material
 						entry.Part.Color = entry.BaseColor or entry.Part.Color
+						local look = entry.Part:FindFirstChildOfClass("SurfaceAppearance")
+						if look and entry.BaseLook then
+							look.Color = entry.BaseLook
+						end
 						entry.Shown = false
 					end
 				end
@@ -1082,7 +1102,8 @@ function CrystalRitual.Apply(scene, fx, t, camera: Camera)
 		end
 		local draw = scene.RingDraw[ringName]
 		if draw then
-			local drawing = sweep > 0.001 and done < 1
+			-- (con piezas de construcción el aro ya se dibuja con ellas: el trazo viejo salía como bloques negros)
+			local drawing = sweep > 0.001 and done < 1 and not ringPieces
 			if drawing or draw.Shown then
 				local ringCF = item.Part.CFrame
 				local count = #draw.Segs
@@ -1365,10 +1386,11 @@ function CrystalRitual.HeartWorld(scene)
 	return scene.HeartAnchor.Position
 end
 
--- Ritmo: el tramo entre el nacimiento y el estallido (33-49 s del render) va más rápido en el juego.
+-- Ritmo: el tramo entre el nacimiento y las grietas (33-50 s del render) va más rápido en el juego.
+-- (frenaba ya a los 47 s: el cristal tardaba en estallar; ahora frena justo cuando salen las grietas)
 -- FromReal(segundos reales) -> segundo del render; RealEnd = segundos reales hasta el blanco final.
 local function speedAt(tc)
-	return 1 + 1.6 * smooth(seg(tc, 32, 34.5)) * (1 - smooth(seg(tc, 47, 49.5)))
+	return 1 + 1.6 * smooth(seg(tc, 32, 34.5)) * (1 - smooth(seg(tc, 49.6, 50.8)))
 end
 local WARP_STEP = 1 / 120
 local warpTable = { 0 }
