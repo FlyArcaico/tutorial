@@ -21,9 +21,21 @@ local LIGHT_PROPS = {
 	"ColorShift_Top",
 	"ColorShift_Bottom",
 	"GeographicLatitude",
+	"GlobalShadows",
 }
 local ATMOSPHERE_PROPS = { "Density", "Offset", "Color", "Decay", "Glare", "Haze" }
-local SKY_PROPS = { "StarCount", "CelestialBodiesShown", "SunAngularSize", "MoonAngularSize" }
+local SKY_PROPS = {
+	"StarCount",
+	"CelestialBodiesShown",
+	"SunAngularSize",
+	"MoonAngularSize",
+	"SkyboxBk",
+	"SkyboxDn",
+	"SkyboxFt",
+	"SkyboxLf",
+	"SkyboxRt",
+	"SkyboxUp",
+}
 
 local function snapshot(instance, props)
 	local values = {}

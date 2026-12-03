@@ -25,3 +25,5 @@ __pycache__/
 
 # Plantilla oficial de Roblox (39 MB): se descarga, ver art/equipment/templates/LEEME.txt
 art/equipment/templates/*.blend
+
+.claude/settings.local.json

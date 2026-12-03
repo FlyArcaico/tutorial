@@ -47,6 +47,31 @@ IntroConfig.Awakening = {
 	FieldOfView = 70, -- el mismo campo de visión que deja el menú al jugar
 }
 
+-- Parte A nueva: "el nacimiento del cristal" (Blender: art/cinematic/rebirth_void). Necesita el kit de
+-- modelos en ReplicatedStorage.CinematicAssets.RebirthKit y estas texturas (renders de Blender).
+-- Enabled = false (o falta algo) -> se usa la versión anterior (el mar entre mundos).
+IntroConfig.RebirthKit = {
+	Enabled = true,
+	Images = {
+		Flame = 120616021469134, -- llama de las almas: 16 fotogramas de 128x256 (4x4)
+		Portal = 102261699896071,
+		Glow = 116449564729378,
+		Star = 140402372144905,
+		Ring = 91003395534887,
+		Column = 101543953252227,
+		Braid = 95928560555379,
+		Mote = 97834352874784,
+		Sky = {
+			Bk = 75458693442534,
+			Dn = 83283793293534,
+			Ft = 100382483704498,
+			Lf = 114344190883488,
+			Rt = 113538157319334,
+			Up = 75660620885879,
+		},
+	},
+}
+
 IntroConfig.SkipText = "Skip  ›"
 
 -- Studio: escribe en Output cada paso de las cinemáticas (inicio, salto, fin, errores)
