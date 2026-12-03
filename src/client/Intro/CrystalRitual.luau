@@ -29,7 +29,7 @@ local CORE = Data.Core
 local CYAN = Color3.fromRGB(90, 230, 255)
 local TURQUOISE = Color3.fromRGB(110, 235, 255)
 local BIRTH_LIGHT = Color3.fromRGB(150, 240, 255) -- el frente de luz que genera la gota
-local FORGE_HOT =Color3.fromRGB(255, 205, 120) -- la punta de los aros mientras se dibujan
+local FORGE_HOT = Color3.fromRGB(255, 205, 120) -- la punta de los aros mientras se dibujan
 local SHARD_TEAL = Color3.fromRGB(110, 205, 215)
 local BIRTH_TEAL = Color3.fromRGB(50, 175, 205)
 local BIRTH_WHITE = Color3.fromRGB(220, 255, 255)
@@ -165,10 +165,15 @@ local function renderCamera(origin: Vector3, t)
 	local p1, p2 = a.Position, b.Position
 	local u2, u3 = u * u, u * u * u
 	-- (curva suave entre las muestras: sin quiebros cada 1/24 s)
-	local pos = 0.5 * ((2 * p1) + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u2 + (-p0 + 3 * p1 - 3 * p2 + p3) * u3)
+	local pos = 0.5
+		* ((2 * p1) + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u2 + (-p0 + 3 * p1 - 3 * p2 + p3) * u3)
 	local rot = a.Rotation:Lerp(b.Rotation, u)
 	-- respiración de cámara en mano, muy leve
-	local breath = CFrame.Angles(math.rad(0.35) * math.sin(t * 0.71), math.rad(0.45) * math.sin(t * 0.53 + 1.3), math.rad(0.25) * math.sin(t * 0.37 + 2.1))
+	local breath = CFrame.Angles(
+		math.rad(0.35) * math.sin(t * 0.71),
+		math.rad(0.45) * math.sin(t * 0.53 + 1.3),
+		math.rad(0.25) * math.sin(t * 0.37 + 2.1)
+	)
 	return CFrame.new(pos) * rot * breath, lerp(fa, fb, u)
 end
 
@@ -390,7 +395,8 @@ function CrystalRitual.Build(origin: Vector3, kit: Instance, art, lite: boolean)
 				seg_.Name = ringName .. "Draw"
 				seg_.Material = Enum.Material.Metal
 				seg_.Color = item.Part.Color
-				seg_.Anchored, seg_.CanCollide, seg_.CanQuery, seg_.CanTouch, seg_.CastShadow = true, false, false, false, false
+				seg_.Anchored, seg_.CanCollide, seg_.CanQuery, seg_.CanTouch, seg_.CastShadow =
+					true, false, false, false, false
 				seg_.Size = Vector3.new(math.max(size.X * 0.03, 0.05), math.max(size.Y * 0.8, 0.05), segLen)
 				seg_.Transparency = 1
 				seg_.Parent = folder
@@ -841,6 +847,12 @@ end
 -- coloca una pieza de construcción sobre su pieza entera (misma escala por eje)
 -- la línea que sube por la gota (0 = base, 1 = punta); llega a SKIN_SOFT por encima para terminar de fundir
 local SKIN_SOFT = 0.14
+-- el estallido: la piel se funde en SKIN_OUT s, los fragmentos nacen ya algo separados (SHARD_GAP m)
+-- y el destello empieza FLASH_LEAD s antes, para que nunca se vea la gota entera de fragmentos lisos
+local SKIN_OUT = 0.2
+local SHARD_IN = 0.16
+local SHARD_GAP = 0.07
+local FLASH_LEAD = 0.12
 local function skinFront(rise)
 	return rise * (1 + SKIN_SOFT + 0.02) - 0.02
 end
@@ -851,7 +863,9 @@ local PIECE_TURN = CFrame.Angles(0, math.pi, 0)
 local function placePiece(entry, whole: BasePart, turned: boolean?)
 	local src = Pieces.Sources[entry.Info.Source]
 	local k = Vector3.new(whole.Size.X / src.Size.X, whole.Size.Y / src.Size.Y, whole.Size.Z / src.Size.Z)
-	entry.Part.CFrame = whole.CFrame * CFrame.new(entry.Info.Offset * k) * (if turned then PIECE_TURN else CFrame.identity)
+	entry.Part.CFrame = whole.CFrame
+		* CFrame.new(entry.Info.Offset * k)
+		* (if turned then PIECE_TURN else CFrame.identity)
 	entry.Part.Size = entry.Info.Size * k
 end
 
@@ -886,7 +900,8 @@ function CrystalRitual.Apply(scene, fx, t, camera: Camera)
 	local seedSize = (lerp(1.6, 2.6, gather) + 1.6 * far) * 0.55 * S
 	scene.SeedStar.Parent.Size = UDim2.fromScale(seedSize * (1 + 0.15 * beat), seedSize * (1 + 0.15 * beat))
 	scene.SeedStar.ImageTransparency = 1 - seedOn * (0.55 + 0.35 * beat + 0.1 * gather)
-	scene.SeedHalo.Parent.Size = UDim2.fromScale(seedSize * 2.4 * lerp(1, 0.55, gather), seedSize * 2.4 * lerp(1, 0.55, gather))
+	scene.SeedHalo.Parent.Size =
+		UDim2.fromScale(seedSize * 2.4 * lerp(1, 0.55, gather), seedSize * 2.4 * lerp(1, 0.55, gather))
 	scene.SeedHalo.ImageTransparency = 1 - seedOn * (0.35 + 0.2 * beat)
 
 	-- 4 · el nacimiento: núcleo -> aristas de luz -> cristal -> filigrana -> perlas -> aros
@@ -903,7 +918,17 @@ function CrystalRitual.Apply(scene, fx, t, camera: Camera)
 	local broken = t >= SHATTER
 
 	local crystalCF = floatM * yaw
-	for _, name in { "Crystal", "Ridges", "FiligreeRope_Part1", "FiligreeRope_Part2", "FiligreeWire_Part1", "FiligreeWire_Part2", "Beads" } do
+	for _, name in
+		{
+			"Crystal",
+			"Ridges",
+			"FiligreeRope_Part1",
+			"FiligreeRope_Part2",
+			"FiligreeWire_Part1",
+			"FiligreeWire_Part2",
+			"Beads",
+		}
+	do
 		local item = scene.Parts[name]
 		if item then
 			local mul = if name == "Ridges" then math.max(edgeGrow, 0.03) else nil
@@ -911,7 +936,10 @@ function CrystalRitual.Apply(scene, fx, t, camera: Camera)
 		end
 	end
 	-- (en las grietas el cristal se aclara para que la luz de dentro se vea)
-	local glassAlpha = if broken or glassIn < 0.01 then 1 else lerp(lerp(1, 0.3, glassIn), 0.6, smooth(seg(t, 49.8, 50.5)))
+	local skinGone = smooth(seg(t, SHATTER, SHATTER + SKIN_OUT))
+	local glassAlpha = if glassIn < 0.01 or skinGone >= 1
+		then 1
+		else lerp(lerp(lerp(1, 0.3, glassIn), 0.6, smooth(seg(t, 49.8, 50.5))), 1, skinGone)
 	local skinItem = scene.Parts.CrystalSkin
 	if skinItem then
 		place(scene, "CrystalSkin", crystalCF * skinItem.Base)
@@ -939,7 +967,8 @@ function CrystalRitual.Apply(scene, fx, t, camera: Camera)
 						entry.Part.Color = if hot then BIRTH_LIGHT else entry.BaseColor
 						if hot then
 							local light = lerp(1, 0.3, smooth(math.clamp(d / (SKIN_SOFT * 0.08), 0, 1)))
-							entry.Part.Transparency = lerp(light, 0.8, smooth(seg(d, SKIN_SOFT * 0.12, SKIN_SOFT * 0.3)))
+							entry.Part.Transparency =
+								lerp(light, 0.8, smooth(seg(d, SKIN_SOFT * 0.12, SKIN_SOFT * 0.3)))
 						end
 					else
 						entry.Part.Transparency = 1
@@ -947,7 +976,9 @@ function CrystalRitual.Apply(scene, fx, t, camera: Camera)
 				end
 				scene.Build.SkinShown = building
 			end
-			skinItem.Part.Transparency = if t < RISE1 + 0.1 and not broken then 1 else (if broken then 1 else 0.3)
+			skinItem.Part.Transparency = if t < RISE1 + 0.1 and not broken
+				then 1
+				else (if skinGone >= 1 then 1 else lerp(0.3, 1, skinGone))
 		end
 		-- (el brillo propio sube con el vidrio: si no, se enciende de golpe)
 		if scene.SkinLook then
@@ -1004,7 +1035,8 @@ function CrystalRitual.Apply(scene, fx, t, camera: Camera)
 	local soul = smooth(seg(t, SHATTER - 0.3, SHATTER + 0.8))
 	scene.HeartLight.Brightness = coreGrow * (0.6 + 3 * nucleusGain) + soul * 4
 	-- la luz interior: llena el cristal desde el corazón (el render la tiene por la luz volumétrica)
-	scene.HeartGlow.ImageTransparency = 1 - math.clamp(coreGrow * (0.25 + 0.45 * nucleusGain) + soul * (0.6 + 0.3 * heartbeat(t)), 0, 1)
+	scene.HeartGlow.ImageTransparency = 1
+		- math.clamp(coreGrow * (0.25 + 0.45 * nucleusGain) + soul * (0.6 + 0.3 * heartbeat(t)), 0, 1)
 	local glowSize = (if broken then 2.2 else lerp(2.4, 4.2, nucleusGain)) * S
 	scene.HeartGlowGui.Size = UDim2.fromScale(glowSize, glowSize)
 
@@ -1037,7 +1069,11 @@ function CrystalRitual.Apply(scene, fx, t, camera: Camera)
 				local settle = math.max(0, t - t0 - 1)
 				local wob = 0.16 * math.sin(5.5 * (t - t0)) * math.exp(-1.3 * settle) * smooth(seg(t, t0, t0 + 0.5))
 				rot = rot * CFrame.fromAxisAngle(Vector3.xAxis, wob)
-				local spin = ring.PortalSpin * TAU * 0.22 * smooth(seg(t, t0 + 0.8, t0 + 2.2)) * math.max(0, t - t0 - 0.8)
+				local spin = ring.PortalSpin
+					* TAU
+					* 0.22
+					* smooth(seg(t, t0 + 0.8, t0 + 2.2))
+					* math.max(0, t - t0 - 0.8)
 				rot = CFrame.Angles(0, 0, spin) * rot
 				loc = loc:Lerp(Vector3.new(0, 0, PORTAL_Z), f)
 			end
@@ -1163,7 +1199,8 @@ function CrystalRitual.Apply(scene, fx, t, camera: Camera)
 			local near = smooth(seg(u, 0.4, 0.74))
 			local gui = soulFx.Spin.Parent
 			soulFx.BaseSize = soulFx.BaseSize or gui.Size
-			gui.Size = UDim2.fromScale(soulFx.BaseSize.X.Scale * (1 - 0.7 * near), soulFx.BaseSize.Y.Scale * (1 - 0.7 * near))
+			gui.Size =
+				UDim2.fromScale(soulFx.BaseSize.X.Scale * (1 - 0.7 * near), soulFx.BaseSize.Y.Scale * (1 - 0.7 * near))
 			soulFx.Flame.ImageTransparency = 1 - math.clamp(0.1 + g / 10, 0, 0.85) * fade * (1 - 0.6 * near)
 			gui.Brightness = (1.5 + g * 0.25) * (1 - 0.5 * near)
 			soulFx.Sparks.Rate = if scene.Lite then 0 else 6 * fade
@@ -1250,9 +1287,10 @@ function CrystalRitual.Apply(scene, fx, t, camera: Camera)
 		if item then
 			place(scene, name, crystalCF * item.Base)
 			local lo = if k == 1 then 0 else stages[k - 1]
-			local show = smooth(seg(crackR, lo, stages[k])) * (if k < 3 then 1 - smooth(seg(crackR, stages[k], stages[k] + 0.4)) else 1)
-			local v = math.clamp(crack * show, 0, 1)
-			item.Part.Transparency = if broken or v < 0.01 then 1 else 1 - v
+			local show = smooth(seg(crackR, lo, stages[k]))
+				* (if k < 3 then 1 - smooth(seg(crackR, stages[k], stages[k] + 0.4)) else 1)
+			local v = math.clamp(crack * show * (1 - skinGone), 0, 1)
+			item.Part.Transparency = if v < 0.01 then 1 else 1 - v
 		end
 	end
 
@@ -1268,7 +1306,7 @@ function CrystalRitual.Apply(scene, fx, t, camera: Camera)
 			local cw = M * info.C
 			local nw = Mr * info.N
 			local d = ((cw - heartC).Unit + 0.3 * nw).Unit
-			local p1 = cw + d * info.Vel * b
+			local p1 = cw + d * (info.Vel * b + SHARD_GAP)
 			local u2 = smoother(seg(t, 52.3 + 0.5 * info.R1, 55.3))
 			local th = math.atan2(p1.Y, p1.X) + TAU * info.Turns * u2
 			local rad = lerp(Vector2.new(p1.X, p1.Y).Magnitude, 0.15 + 0.85 * info.R2, smoother(seg(u2, 0, 0.7)))
@@ -1279,7 +1317,9 @@ function CrystalRitual.Apply(scene, fx, t, camera: Camera)
 			local k = math.max(fade, 0.06)
 			shard.Part.CFrame = toWorld(origin, CFrame.new(pos) * rot * Mr)
 			shard.Part.Size = shard.Size * S * k
-			shard.Part.Transparency = lerp(0.15, 0.55, smooth(seg(t, SHATTER, 52.4)))
+			-- (aparecen fundidos mientras la piel se va: el relevo es un cruce, no un corte)
+			local appear = smooth(seg(t, SHATTER, SHATTER + SHARD_IN))
+			shard.Part.Transparency = lerp(1, lerp(0.2, 0.55, smooth(seg(t, SHATTER, 52.4))), appear)
 		end
 	elseif t >= RISE0 and t <= 29 and not scene.Build then
 		-- 4b · el cristal se genera de abajo arriba: cada faceta se enciende en su sitio al pasar la línea
@@ -1317,7 +1357,9 @@ function CrystalRitual.Apply(scene, fx, t, camera: Camera)
 		end
 	end
 	-- la línea de luz que sube
-	local scanOn = if t >= RISE0 and t <= RISE1 + 0.4 then smooth(seg(t, RISE0, RISE0 + 0.3)) * (1 - smooth(seg(t, RISE1, RISE1 + 0.4))) else 0
+	local scanOn = if t >= RISE0 and t <= RISE1 + 0.4
+		then smooth(seg(t, RISE0, RISE0 + 0.3)) * (1 - smooth(seg(t, RISE1, RISE1 + 0.4)))
+		else 0
 	if scanOn > 0.01 and not scene.Build then
 		local h = math.clamp(rise * 1.08 - 0.04, 0, 1)
 		local b = math.clamp(math.floor(h * 15), 0, 14)
@@ -1331,7 +1373,9 @@ function CrystalRitual.Apply(scene, fx, t, camera: Camera)
 		scene.Scan.Transparency = 1
 	end
 
-	local burstE = if t < SHATTER then 0 else math.exp(-(t - SHATTER) / 0.35)
+	local burstE = if t < SHATTER
+		then smooth(seg(t, SHATTER - FLASH_LEAD, SHATTER))
+		else math.exp(-(t - SHATTER) / 0.35)
 	scene.BurstLight.Brightness = 12 * burstE + 1.5 * smooth(seg(t, 52.5, 55))
 	if broken and not scene.BurstDone then
 		scene.BurstDone = true
@@ -1365,7 +1409,10 @@ function CrystalRitual.Apply(scene, fx, t, camera: Camera)
 	end
 
 	-- exposición: el aliento contenido, el destello del estallido y el blanco final
-	local flash = if t < SHATTER then 0 else 1.1 * math.exp(-(t - SHATTER) / 0.3)
+	-- (el destello sube justo antes del estallido y tapa el relevo piel -> fragmentos)
+	local flash = if t < SHATTER
+		then 1.1 * smooth(seg(t, SHATTER - FLASH_LEAD, SHATTER))
+		else 1.1 * math.exp(-(t - SHATTER) / 0.3)
 	local dip = -0.35 * smooth(seg(t, 48.3, 49)) * (1 - smooth(seg(t, 49.6, 50.2)))
 	Lighting.ExposureCompensation = dip + flash + 2.2 * smooth(seg(t, 55, 56)) ^ 1.5
 	if fx.Bloom then
